@@ -138,7 +138,15 @@
     },
     "grid": {
       "title": "Publicações",
-      "loading": "Carregando publicações"
+      "loading": "Carregando publicações",
+      "loadedMore": "{count, plural, one {Mais # publicação carregada.} other {Mais # publicações carregadas.}}",
+      "tile": {
+        "kind": "{kind, select, photo {foto} carousel {carrossel de fotos} video {vídeo} text {texto} link {link} file {arquivo} processing {vídeo em processamento} failed {vídeo com falha} other {publicação}}",
+        "name": "Publicação de {name}, {kind}",
+        "nameWithCaption": "Publicação de {name}, {kind}: {excerpt}",
+        "processing": "Processando",
+        "failed": "Falha no vídeo"
+      }
     },
     "errors": {
       "title": "Algo deu errado",
