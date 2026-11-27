@@ -2363,7 +2363,7 @@ Plans:
 **Requirements**: GRID-01..GRID-27 (new `### Profile post grid (Phase 12.6)` group added by Phase 12.6 planning, 2026-11-27)
 **UI hint**: yes - a three-column square grid on `/perfil` and the member profile, per the reference print.
 **Open questions for discuss-phase**: whose profile gets the grid (the member's own, another member's, the tenant admin's, or all); how the grid honours the audience rules (admin posts for everyone, a member's post only for their followers, locked communities); what a tile shows for text-only, image, carousel and video posts; what a tap opens; paging and empty state.
-**Plans:** 4/11 plans executed (planned 2026-11-27: 11 plans in 9 waves; the database, poster, author-read, predicate, count and web data-layer plans (01 to 06) run first and are not gated; plans 07 to 10 draw the new screens and stop at their guard until Igor approves sketch 027 (`approved: true` in `.planning/sketches/027-phase-12.6-designed-screens/README.md`, never written by an agent); plan 11 is the release plan)
+**Plans:** 5/11 plans executed (planned 2026-11-27: 11 plans in 9 waves; the database, poster, author-read, predicate, count and web data-layer plans (01 to 06) run first and are not gated; plans 07 to 10 draw the new screens and stop at their guard until Igor approves sketch 027 (`approved: true` in `.planning/sketches/027-phase-12.6-designed-screens/README.md`, never written by an agent); plan 11 is the release plan)
 
 Plans:
 
@@ -2382,7 +2382,7 @@ Plans:
 
 **Wave 4** *(blocked on Wave 3 completion)*
 
-- [ ] 12.6-05-PLAN.md — `GET /v1/feed/authors/{membershipId}/count`: the live count under the same gate, hidden behind the same lock
+- [x] 12.6-05-PLAN.md — `GET /v1/feed/authors/{membershipId}/count`: the live count under the same gate, hidden behind the same lock
 
 **Wave 5** *(blocked on Waves 1 and 4 completion)*
 
