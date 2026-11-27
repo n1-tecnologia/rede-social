@@ -544,17 +544,17 @@ Phase 12.4 turns the member's one support thread into a numbered case with a sta
 
 Added by Phase 12.6 planning (2026-11-27). A person's profile lists the posts they published as a three-per-row square grid: the author filter and its gate on the feed, the count, the video poster, the lock block and the counts cell on `/perfil` and `/membros/[id]`. Decisions D-897..D-910, UI-D-899..UI-D-910.
 
-- [ ] **GRID-01**: `GET /v1/feed?authorId=<membershipId>` returns that author's posts newest first on the feed's own `(created_at, id)` keyset, in the unchanged `feedPageSchema` shape, with the same opaque cursor *(D-898, D-909)*
-- [ ] **GRID-02**: `authorId` is a strict uuid on the `.strict()` query; combined with `communityId`, `media` or `scope` the answer is 400 `VALIDATION_FAILED` with `issues[0].message = 'author_conflict'` and nothing is read *(D-898)*
+- [x] **GRID-01**: `GET /v1/feed?authorId=<membershipId>` returns that author's posts newest first on the feed's own `(created_at, id)` keyset, in the unchanged `feedPageSchema` shape, with the same opaque cursor *(D-898, D-909)*
+- [x] **GRID-02**: `authorId` is a strict uuid on the `.strict()` query; combined with `communityId`, `media` or `scope` the answer is 400 `VALIDATION_FAILED` with `issues[0].message = 'author_conflict'` and nothing is read *(D-898)*
 - [ ] **GRID-03**: a grid page holds at most `FEED_GRID_PAGE_SIZE = 24` posts (a multiple of 3 below `FEED_MAX_PAGE_SIZE`), and a limit-1 walk over two posts with the identical `created_at` returns each exactly once *(D-909)*
 - [ ] **GRID-04**: one author page and one count each cost at most one statement against the feed tables, and `FEED_LIST_STATEMENT_BUDGET` stays 1 *(D-898 discretion)*
 - [ ] **GRID-05**: the expand-only migration adds `feed_posts_tenant_author_created_idx (tenant_id, author_user_id, created_at desc nulls first, id desc nulls first) where deleted_at is null`, and the author statement plans through it by name with no `Seq Scan on feed_posts` on a volume fixture that includes another tenant's rows *(D-898 discretion)*
 - [ ] **GRID-06**: for every viewer in the matrix (author, follower, stranger, moderator, support, other-tenant), every post the grid lists is one `GET /v1/feed/posts/{id}` serves to that viewer *(D-901)*
-- [ ] **GRID-07**: a viewer who is not the author, does not follow a member author and is not a holder of `moderation.manage` receives 403 `FORBIDDEN` with `details = { access: 'follow_required' }` and no other key, identically whether or not the author has posts, before any feed table is read *(D-902)*
-- [ ] **GRID-08**: following the author opens the grid on the next read and unfollowing or blocking closes it, with no post fact in any refused answer *(D-902)*
-- [ ] **GRID-09**: the author reads their own posts in every role, a follower reads the author's followers-only and member-community posts, and a holder of `moderation.manage` reads every live member's posts with no mark on the items *(D-901)*
-- [ ] **GRID-10**: a member asking for an `admin_tenant` or `support_tenant` membership that is not their own receives the bare 404 identical to an unknown id, and a staff user's own membership is served *(D-897)*
-- [ ] **GRID-11**: with `social` off a member target (self included) answers 404 `MODULE_DISABLED` and the web makes no request, while the admin's own grid answers 200 with organization posts only; with `feed` off every route is 404 *(D-900)*
+- [x] **GRID-07**: a viewer who is not the author, does not follow a member author and is not a holder of `moderation.manage` receives 403 `FORBIDDEN` with `details = { access: 'follow_required' }` and no other key, identically whether or not the author has posts, before any feed table is read *(D-902)*
+- [x] **GRID-08**: following the author opens the grid on the next read and unfollowing or blocking closes it, with no post fact in any refused answer *(D-902)*
+- [x] **GRID-09**: the author reads their own posts in every role, a follower reads the author's followers-only and member-community posts, and a holder of `moderation.manage` reads every live member's posts with no mark on the items *(D-901)*
+- [x] **GRID-10**: a member asking for an `admin_tenant` or `support_tenant` membership that is not their own receives the bare 404 identical to an unknown id, and a staff user's own membership is served *(D-897)*
+- [x] **GRID-11**: with `social` off a member target (self included) answers 404 `MODULE_DISABLED` and the web makes no request, while the admin's own grid answers 200 with organization posts only; with `feed` off every route is 404 *(D-900)*
 - [ ] **GRID-12**: a post in a community locked for the viewer (the sample included) is absent from the page and the count; a community the viewer may read, a member community and an organization community post are present; with `communities` off only posts with no community are listed *(D-903)*
 - [ ] **GRID-13**: a video post whose asset is not `ready` is returned only to its author (with `media[].status` `pending`, `processing`, `failed` or `rejected`) and is absent from every other viewer's page and count *(D-907)*
 - [ ] **GRID-14**: `GET /v1/feed/authors/{membershipId}/count` answers `{ count }` from the same predicate as the list, and for each viewer in the matrix the count equals the number of tiles a full walk returns *(D-910)*
@@ -1326,17 +1326,17 @@ Which phases cover which requirements. Updated during roadmap creation.
 | BPERM-28 | Phase 11.1 | Pending (owner's proof: ledger rows in `11.1-MANUAL-PROOFS.md`, only Igor records it) |
 | BPERM-29 | Phase 11.1 | Pending (owner's proof: ledger row P5 in `11.1-MANUAL-PROOFS.md`, only Igor records it) |
 | BPERM-30 | Phase 11.1 | Pending (owner's proof: ledger rows P6-P9 in `11.1-MANUAL-PROOFS.md`, only Igor records it) |
-| GRID-01 | Phase 12.6 | Pending |
-| GRID-02 | Phase 12.6 | Pending |
+| GRID-01 | Phase 12.6 | Complete |
+| GRID-02 | Phase 12.6 | Complete |
 | GRID-03 | Phase 12.6 | Pending |
 | GRID-04 | Phase 12.6 | Pending |
 | GRID-05 | Phase 12.6 | Pending |
 | GRID-06 | Phase 12.6 | Pending |
-| GRID-07 | Phase 12.6 | Pending |
-| GRID-08 | Phase 12.6 | Pending |
-| GRID-09 | Phase 12.6 | Pending |
-| GRID-10 | Phase 12.6 | Pending |
-| GRID-11 | Phase 12.6 | Pending |
+| GRID-07 | Phase 12.6 | Complete |
+| GRID-08 | Phase 12.6 | Complete |
+| GRID-09 | Phase 12.6 | Complete |
+| GRID-10 | Phase 12.6 | Complete |
+| GRID-11 | Phase 12.6 | Complete |
 | GRID-12 | Phase 12.6 | Pending |
 | GRID-13 | Phase 12.6 | Pending |
 | GRID-14 | Phase 12.6 | Pending |
