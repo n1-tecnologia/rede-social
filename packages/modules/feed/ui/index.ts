@@ -86,6 +86,14 @@ export {
   type PostMenuProps,
   type PostMenuTarget,
 } from './PostMenu';
+export { ProfilePostGrid, type ProfilePostGridProps } from './ProfilePostGrid';
+export {
+  ProfilePostTile,
+  type ProfilePostTileKind,
+  type ProfilePostTileLabels,
+  type ProfilePostTileProps,
+  type ProfilePostTileView,
+} from './ProfilePostTile';
 export {
   type SharePostPayload,
   type SharePostResult,
