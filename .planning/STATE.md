@@ -1,20 +1,20 @@
 ---
 gsd_state_version: "1.0"
-current_phase: "11"
+current_phase: 11
 current_phase_name: Rede Social - Direct Messages, Member Blocking and Reports
 current_plan: 28
 status: human_needed
-stopped_at: Phase 11.1 closed by developer closure on Igor's word (2026-11-25); STATE hand-moved back to Phase 11 (28/28 executed, pushed, verified human_needed, waiting for his closure word); phase.complete had pointed at 01.1
-last_updated: "2026-11-25T21:25:00.000Z"
+stopped_at: Phase 12.6 context gathered (Phase 11 still open, waiting for the owner's closure word)
+last_updated: "2026-11-27T13:59:02.179Z"
 last_activity: 2026-11-25
 last_activity_desc: Phase 11.1 closed by developer closure (UAT 7/7 on his word, security 75/75, verification passed with acknowledged gaps); pointer back on Phase 11
-state_head: 971a6cc873ac0cd7ed3485b1d22dee1c7552efa1
+state_head: 75b4c3741ecb294d3ef80bb89e83b9aaf11c4632
 progress:
-  total_phases: 36
-  completed_phases: 1
+  total_phases: 37
+  completed_phases: 0
   total_plans: 539
   completed_plans: 511
-  percent: 3
+  percent: 0
 ---
 
 # Project State
@@ -35,7 +35,7 @@ Plan: 28 of 28
 Status: Waiting for the owner's closure word. Phase 11.1 is CLOSED (developer closure on his word; ledger P1..P34, the hosted release and the six accepted risks of 11.1-SECURITY.md are his)
 Last activity: 2026-11-25 — Phase 11.1 closed by developer closure; pointer moved back to Phase 11 by hand
 
-Progress: [███████████████████░] 160/162 plans ([░░░░░░░░░░] 3%)
+Progress: [███████████████████░] 160/162 plans ([░░░░░░░░░░] 0%)
 
 ## Performance Metrics
 
@@ -1367,6 +1367,7 @@ None yet.
 - Phase 12.4 inserted after Phase 12: Abertura de chamado no suporte: next delivery of the Cronograma Social e App chosen by Igor on 2026-11-16, placed after 12.3 and before 13; reverses D-221/D-225 of Phase 7
 - Phase 12.5 inserted after Phase 12: Mensagem de voz no chat: gravar e enviar áudio (até 5 min) em todos os chats; pedido do Igor em 2026-11-17
 - Phase 11.1 inserted after Phase 11: Permissões do comprador por produto numa comunidade (the Escopo por produto delivery of the cronograma artifact; inserted 2026-11-23 on Igor's word, STATE pointer stays on Phase 11)
+- Phase 12.6 inserted after Phase 12: Grade de publicações no perfil (3 por linha, estilo Instagram): first step of the profile-tab request of 2026-11-27
 
 ## Deferred Items
 
@@ -1378,6 +1379,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-25T19:15:45.474Z
-Stopped at: Phase 11.1 complete, ready to plan Phase 01.1
-Resume file: None
+Last session: 2026-11-27T13:59:01.115Z
+Stopped at: Phase 12.6 context gathered (Phase 11 still open, waiting for the owner's closure word)
+Resume file: .planning/phases/12.6-grade-de-publicacoes-no-perfil/12.6-CONTEXT.md
