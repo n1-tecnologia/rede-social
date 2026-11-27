@@ -207,3 +207,47 @@ describe('the follow state with the pair facts (11-23, D-720, D-722)', () => {
     await expect(loadFollowState([ID])).resolves.toEqual({ [ID]: true });
   });
 });
+
+/**
+ * 12.6 (planner decision 8): `getSocialProfile` is deduplicated per request render with React `cache`,
+ * so the counts block and the lock block of ONE render share one request. The test harness has no
+ * request scope (outside a render the default React build does not memoize, which is why S1..S16
+ * above are unaffected and unedited), so this proves the wiring instead: with a memoizing `cache`
+ * standing in for the render scope, two calls with the same id issue ONE `apiFetch`, a different id
+ * issues its own, and the answer is the same object for both callers.
+ */
+describe('getSocialProfile - one request per render (12.6, planner decision 8)', () => {
+  it('S17: with a memoizing cache, two calls with the same id issue one apiFetch', async () => {
+    vi.resetModules();
+    vi.doMock('react', async (importOriginal) => {
+      const actual = await importOriginal<typeof import('react')>();
+      const memoize = <A, R>(fn: (arg: A) => R) => {
+        const seen = new Map<A, R>();
+        return (arg: A): R => {
+          if (!seen.has(arg)) seen.set(arg, fn(arg));
+          return seen.get(arg) as R;
+        };
+      };
+      return { ...actual, default: actual, cache: memoize };
+    });
+    try {
+      const fresh = await import('./social');
+      const { apiFetch: freshFetch } = await import('@/lib/api');
+      vi.mocked(freshFetch).mockResolvedValue(json(PROFILE));
+
+      const [first, second] = await Promise.all([
+        fresh.getSocialProfile(ID),
+        fresh.getSocialProfile(ID),
+      ]);
+      expect(first).toBe(second);
+      expect(first).toMatchObject({ status: 'ok' });
+      expect(vi.mocked(freshFetch)).toHaveBeenCalledTimes(1);
+
+      await fresh.getSocialProfile(OTHER);
+      expect(vi.mocked(freshFetch)).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.doUnmock('react');
+      vi.resetModules();
+    }
+  });
+});

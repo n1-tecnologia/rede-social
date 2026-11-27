@@ -10,6 +10,7 @@ import {
   socialListPageSchema,
 } from '@rede-social/module-social/contracts';
 import { redirect } from 'next/navigation';
+import { cache } from 'react';
 import { apiFetch } from '@/lib/api';
 import { ApiClientError, bootstrapRedirectPath } from '@/lib/bootstrap';
 
@@ -107,30 +108,39 @@ export type SocialProfileResult =
  * (a 400 for an id that is not a uuid joins them, as `loadMemberProfile` does). A 5xx, a malformed
  * answer and a network failure are `error`. A refusal of the SESSION (401, blocked, suspended...)
  * becomes a navigation, performed OUTSIDE the try/catch because `redirect()` throws in Next 16.
+ *
+ * Deduplicated per request render (React `cache`, 12.6 planner decision 8), exactly like `getOwnProfile`
+ * and `getBootstrap`: the counts block and the grid's lock block of ONE render ask the same question
+ * of the same member, so they share one request instead of issuing the same read twice. Safe because
+ * its only throw is the session navigation (replaying it to the second caller of the same render is
+ * what both want) and because the cache lives for one request only, so no member's answer can reach
+ * another's.
  */
-export async function getSocialProfile(membershipId: string): Promise<SocialProfileResult> {
-  let path: string | null = null;
-  let result: SocialProfileResult = { status: 'error' };
-  try {
-    const res = await apiFetch(`/v1/social/members/${encodeURIComponent(membershipId)}`);
-    if (res.ok) {
-      result = { status: 'ok', data: memberSocialProfileSchema.parse(await res.json()) };
-    } else if (res.status === 404 || res.status === 403 || res.status === 400) {
-      const error = await apiError(res);
-      path = bootstrapRedirectPath(error);
-      if (!path) result = { status: 'not-eligible' };
-    } else {
-      const error = await apiError(res);
-      path = bootstrapRedirectPath(error);
-      if (!path) console.error('social.profile_failed', { status: res.status, code: error.code });
+export const getSocialProfile = cache(
+  async (membershipId: string): Promise<SocialProfileResult> => {
+    let path: string | null = null;
+    let result: SocialProfileResult = { status: 'error' };
+    try {
+      const res = await apiFetch(`/v1/social/members/${encodeURIComponent(membershipId)}`);
+      if (res.ok) {
+        result = { status: 'ok', data: memberSocialProfileSchema.parse(await res.json()) };
+      } else if (res.status === 404 || res.status === 403 || res.status === 400) {
+        const error = await apiError(res);
+        path = bootstrapRedirectPath(error);
+        if (!path) result = { status: 'not-eligible' };
+      } else {
+        const error = await apiError(res);
+        path = bootstrapRedirectPath(error);
+        if (!path) console.error('social.profile_failed', { status: res.status, code: error.code });
+      }
+    } catch (error) {
+      console.error('social.profile_failed', { error: String(error) });
     }
-  } catch (error) {
-    console.error('social.profile_failed', { error: String(error) });
-  }
 
-  if (path) redirect(path);
-  return result;
-}
+    if (path) redirect(path);
+    return result;
+  },
+);
 
 /**
  * One page of "Seguidores" or "Seguindo", or `null` when the API could not answer - the screen then
