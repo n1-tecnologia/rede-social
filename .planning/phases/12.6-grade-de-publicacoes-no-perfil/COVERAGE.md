@@ -1,0 +1,1 @@
+No external API integration: the phase adds an author filter, a count route and a poster route to the project's own Hono API and signs a short-lived image token with the Mux signing key the playback route already uses; it adds no third-party service, package or credential.
