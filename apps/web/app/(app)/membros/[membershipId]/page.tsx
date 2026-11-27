@@ -4,6 +4,7 @@ import { CircleAlert } from 'lucide-react';
 import { notFound, redirect } from 'next/navigation';
 import { getTranslations } from 'next-intl/server';
 import { ProfileAdminTrigger } from '@/components/admin/ProfileAdminTrigger';
+import { ProfileGrid } from '@/components/profile/ProfileGridSection';
 import { ProfileHeader } from '@/components/profile/ProfileHeader';
 import { MemberAnswersBlock } from '@/components/profile-form/MemberAnswersBlock';
 import { SocialProfileBlock } from '@/components/social/SocialProfileBlock';
@@ -12,6 +13,7 @@ import { requireBootstrap } from '@/lib/bootstrap';
 import { instagramLinkView } from '@/lib/feed-view';
 import { memberProfileExit } from '@/lib/member-directory';
 import { loadMemberProfile, loadOwnProfile } from '@/lib/profile';
+import { profileGridAsk } from '@/lib/profile-grid-view';
 import { splitProfileBio } from '@/lib/profile-instagram';
 import { getHostTenant } from '@/lib/tenant-host';
 
@@ -26,7 +28,15 @@ import { getHostTenant } from '@/lib/tenant-host';
  * That block is its own read (`GET /v1/social/members/{id}`), awaited in its own `Suspense`, so the
  * base profile never waits for it and never disappears when it fails. For everyone else - a staff
  * viewer, a staff target (the API's bare 404), a tenant with `social` off - nothing renders and no
- * request is made: the screen is D-45's, byte for byte. No post list, no post count, no "Mensagem". The member's Instagram
+ * request is made: the screen is D-45's, byte for byte. No "Mensagem". **12.6 (D-898) reversed the
+ * part of D-471 that said no post list and no post count, for the profile screens only (Início and
+ * Explorar are untouched):** the counts row carries a third cell, "Publicações", and the publications
+ * grid (`ProfileGrid`, D-897, D-899, D-900) sits right under the counts and the follow zone, above
+ * "Sobre {name}". `profileGridAsk` decides first whether the screen asks at all (a viewer holding
+ * `social.participate` or `moderation.manage` with `feed` and `social` on); a moderator gets the open
+ * grid with no mark and no counts block; a support viewer, a staff target and a tenant with `social`
+ * off make no request for the grid or the cell. The grid is its own read in its own `Suspense`, and
+ * the API alone decides what the viewer sees (the lock, the grid or nothing). The member's Instagram
  * (2026-10-09) is not a new field: it is a line of the bio (`lib/profile-instagram.ts`), split here
  * into the text and a link under the name, the link their posts carry (`instagramLinkView`).
  *
@@ -119,6 +129,15 @@ export default async function MemberProfilePage({
   // 2026-10-09: the bio carries the member's Instagram line; the header shows the text and the link.
   const { text: bio, instagram } = splitProfileBio(result.member.bio);
 
+  // D-900: decided before any render work. False means no grid, no cell and no request.
+  const askGrid = profileGridAsk({
+    target: 'member',
+    role: bootstrap.membership.role,
+    permissions: bootstrap.permissions,
+    modules: bootstrap.modules,
+  });
+  const retryHref = `/membros/${encodeURIComponent(membershipId)}`;
+
   return (
     <div className="mx-auto flex w-full max-w-[680px] flex-col gap-3">
       <PageHeader
@@ -147,13 +166,29 @@ export default async function MemberProfilePage({
         membershipId={membershipId}
         name={result.member.displayName}
         permissions={bootstrap.permissions}
-        retryHref={`/membros/${encodeURIComponent(membershipId)}`}
+        retryHref={retryHref}
+        postsCount={askGrid}
       />
+      {/* D-899: the grid right under the counts and the follow zone, 16px away (the page's gap-3 plus
+          mt-1), above "Sobre {name}". The section carries its own heading and its own Suspense. */}
+      {askGrid ? (
+        <div className="mt-1 empty:hidden">
+          <ProfileGrid
+            target="member"
+            membershipId={membershipId}
+            name={result.member.displayName}
+            role={bootstrap.membership.role}
+            permissions={bootstrap.permissions}
+            modules={bootstrap.modules}
+            retryHref={retryHref}
+          />
+        </div>
+      ) : null}
       <MemberAnswersBlock
         membershipId={membershipId}
         name={result.member.displayName}
         role={bootstrap.membership.role}
-        retryHref={`/membros/${encodeURIComponent(membershipId)}`}
+        retryHref={retryHref}
       />
     </div>
   );
