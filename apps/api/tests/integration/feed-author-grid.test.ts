@@ -32,13 +32,39 @@ const SHARED = 'grid126';
 
 type Person = { label: string; email: string; token: string; userId: string; membershipId: string };
 
-const people: Record<'author' | 'follower' | 'stranger' | 'other' | 'empty' | 'x', Person> = {
+const people: Record<
+  | 'author'
+  | 'follower'
+  | 'stranger'
+  | 'other'
+  | 'empty'
+  | 'x'
+  | 'vid'
+  | 'vfan'
+  | 'buyer'
+  | 'reader'
+  | 'blk'
+  | 'blkfan'
+  | 'pager'
+  | 'pfan',
+  Person
+> = {
   author: blank('author'),
   follower: blank('follower'),
   stranger: blank('stranger'),
   other: blank('other'),
   empty: blank('empty'),
   x: blank('x'),
+  // plan 12.6-04: the video author and their follower, the locked-community buyer and reader, the block pair, and the
+  // paging author with their follower.
+  vid: blank('vid'),
+  vfan: blank('vfan'),
+  buyer: blank('buyer'),
+  reader: blank('reader'),
+  blk: blank('blk'),
+  blkfan: blank('blkfan'),
+  pager: blank('pager'),
+  pfan: blank('pfan'),
 };
 const tokens = { labAdmin: '', labSupport: '', demoMember: '' };
 const staff = { adminUserId: '', adminMembershipId: '', supportMembershipId: '' };
@@ -78,8 +104,17 @@ async function pageOf(res: Response, label: string): Promise<FeedPage> {
   return feedPageSchema.parse(await res.json()) as FeedPage;
 }
 
+/** The marker every video asset this file writes carries (the crash sweep's key for assets). */
+const VIDEO_FILENAME = 'grid-12-6.mp4';
+
 async function sweep(): Promise<void> {
   await adminSql`delete from public.feed_posts where caption like ${`${PREFIX}%`}`;
+  await adminSql`delete from public.media_assets where filename = ${VIDEO_FILENAME}`;
+  const products = adminSql`select id from public.store_products where name like ${`${PREFIX}%`}`;
+  await adminSql`delete from public.store_entitlements where product_id in (${products})`;
+  await adminSql`delete from public.store_orders where product_id in (${products})`;
+  await adminSql`delete from public.store_products where name like ${`${PREFIX}%`}`;
+  await adminSql`delete from public.communities where name like ${`${PREFIX}%`}`;
 }
 
 async function makePerson(label: keyof typeof people): Promise<void> {
@@ -624,5 +659,124 @@ describe('author grid contract and isolation', () => {
     } finally {
       await restoreDemo();
     }
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Plan 12.6-04: what the grid LISTS (D-901, D-903, D-907). Declaration order is load-bearing from here on.
+// ---------------------------------------------------------------------------------------------------------------------
+
+type AssetStatus = 'pending' | 'processing' | 'ready' | 'failed' | 'rejected';
+
+/**
+ * A video post written straight into the tables (the `fake` provider posture of `feed-social.test.ts`), so the asset
+ * status, the author, the audience and the `created_at` are exactly the ones the case needs. `deletedAsset` soft-deletes
+ * the asset row (RLS then hides it, so the projection carries `media: []` while `media_kind` stays `video`).
+ */
+async function videoPost(input: {
+  authorUserId: string;
+  caption: string;
+  status: AssetStatus;
+  createdAt?: string;
+  deletedAsset?: boolean;
+}): Promise<{ postId: string; assetId: string }> {
+  const ready = input.status === 'ready';
+  const [asset] = await adminSql<{ id: string }[]>`
+    insert into public.media_assets
+      (tenant_id, owner_user_id, kind, purpose, status, provider, provider_asset_id, playback_id,
+       mime, bytes, width, height, duration_seconds, aspect_ratio, filename, ready_at, deleted_at)
+    values (${labTenantId}::uuid, ${input.authorUserId}::uuid, 'video', 'post', ${input.status}, 'fake',
+            ${`fake-${crypto.randomUUID()}`}, ${ready ? `pb-${crypto.randomUUID()}` : null},
+            'video/mp4', 1048576, 1080, 1920, ${ready ? 15 : null}, '9:16', ${VIDEO_FILENAME},
+            ${ready ? adminSql`now()` : null}, ${input.deletedAsset ? adminSql`now()` : null})
+    returning id::text as id`;
+  const assetId = asset?.id ?? '';
+  const [post] = await adminSql<{ id: string }[]>`
+    insert into public.feed_posts
+      (tenant_id, author_user_id, caption, visibility, media_kind, created_at)
+    values (${labTenantId}::uuid, ${input.authorUserId}::uuid, ${input.caption}, 'followers',
+            'video', coalesce(${input.createdAt ?? null}::timestamptz, now()))
+    returning id::text as id`;
+  const postId = post?.id ?? '';
+  await adminSql`
+    insert into public.feed_post_media
+      (tenant_id, post_id, post_media_kind, media_asset_id, kind, position)
+    values (${labTenantId}::uuid, ${postId}::uuid, 'video', ${assetId}::uuid, 'video', 0)`;
+  return { postId, assetId };
+}
+
+/** A plain text member post (audience followers) at a fixed instant. */
+async function textPost(authorUserId: string, caption: string, createdAt: string): Promise<string> {
+  const [row] = await adminSql<{ id: string }[]>`
+    insert into public.feed_posts (tenant_id, author_user_id, caption, visibility, created_at)
+    values (${labTenantId}::uuid, ${authorUserId}::uuid, ${caption}, 'followers', ${createdAt}::timestamptz)
+    returning id::text as id`;
+  return row?.id ?? '';
+}
+
+const hoursAgo = (hours: number): string => new Date(Date.now() - hours * 3_600_000).toISOString();
+
+type VideoFixture = { textNew: string; processing: string; ready: string; textOld: string };
+let videoFixtureOnce: Promise<VideoFixture> | undefined;
+
+/**
+ * The video author's four posts, built once for the file (the tracer and the exclusions describe both read it, so either
+ * runs alone): newest first they are a text post, a PROCESSING video, a READY video and an older text post, all for
+ * followers, and `vfan` follows the author.
+ */
+function videoFixture(): Promise<VideoFixture> {
+  videoFixtureOnce ??= (async () => {
+    expect((await follow(people.vfan, people.vid)).status).toBe(200);
+    const author = people.vid.userId;
+    const textOld = await textPost(author, `${PREFIX}vídeo autor texto antigo`, hoursAgo(4));
+    const ready = (
+      await videoPost({
+        authorUserId: author,
+        caption: `${PREFIX}vídeo pronto`,
+        status: 'ready',
+        createdAt: hoursAgo(3),
+      })
+    ).postId;
+    const processing = (
+      await videoPost({
+        authorUserId: author,
+        caption: `${PREFIX}vídeo processando`,
+        status: 'processing',
+        createdAt: hoursAgo(2),
+      })
+    ).postId;
+    const textNew = await textPost(author, `${PREFIX}vídeo autor texto novo`, hoursAgo(1));
+    return { textNew, processing, ready, textOld };
+  })();
+  return videoFixtureOnce;
+}
+
+describe('author grid exclusions tracer', () => {
+  it('1. D-907, GRID-13: a follower and the moderator never see the author’s processing video; the author sees it with media[].status', async () => {
+    const fx = await videoFixture();
+
+    const asFollower = await pageOf(
+      await grid(people.vid.membershipId, people.vfan.token),
+      'the follower reads the video author',
+    );
+    expect(ids(asFollower.items)).toContain(fx.ready);
+    expect(ids(asFollower.items)).not.toContain(fx.processing);
+
+    const asModerator = await pageOf(
+      await grid(people.vid.membershipId, tokens.labAdmin),
+      'the moderator reads the video author',
+    );
+    expect(ids(asModerator.items)).toContain(fx.ready);
+    expect(ids(asModerator.items)).not.toContain(fx.processing);
+
+    const asAuthor = await pageOf(
+      await grid(people.vid.membershipId, people.vid.token),
+      'the author reads their own grid',
+    );
+    expect(ids(asAuthor.items)).toContain(fx.ready);
+    expect(ids(asAuthor.items)).toContain(fx.processing);
+    const own = asAuthor.items.find((item) => item.id === fx.processing);
+    expect(own?.mediaKind).toBe('video');
+    expect(own?.media[0]?.status).toBe('processing');
   });
 });

@@ -415,6 +415,22 @@ const READY_VIDEO_POST = sql`
               and vm.kind = 'video'
               and va.status = 'ready')`;
 
+/**
+ * 12.6 (D-907): "this post is not a video, or its video is READY" — the author grid's rule for every viewer who is
+ * not the author. It is the negation-friendly twin of `READY_VIDEO_POST` (same `exists`, same literals `'video'` and
+ * `'ready'`, never bound parameters, so the probe keeps `feed_post_media_video_uq` and RLS on `media_assets` hides a
+ * soft-deleted asset): a post whose video is pending, processing, failed, rejected or deleted is absent from every
+ * other person's grid, while the post page still serves it so a tap never lands on a 404.
+ */
+const READY_OR_NOT_VIDEO = sql`
+         and (p.media_kind <> 'video' or exists (
+           select 1
+             from feed_post_media vm
+             join media_assets va on va.id = vm.media_asset_id
+            where vm.post_id = p.id
+              and vm.kind = 'video'
+              and va.status = 'ready'))`;
+
 /** The `media` filter's predicate: the ready-video fragment for `media=video`, else nothing. */
 function mediaPredicate(query: FeedQuery): ReturnType<typeof sql> {
   return query.media === 'video' ? READY_VIDEO_POST : sql``;
@@ -890,8 +906,16 @@ function authorGridPredicate(a: {
   canModerate: boolean;
   communitiesEnabled: boolean;
 }): ReturnType<typeof sql> {
+  // D-903: a post written inside a community is on the grid only while the viewer has access to that community.
+  // With `communities` on, the kernel seam's `NOT_LOCKED` takes a locked community's posts out (RLS admits the
+  // newest one as the community page's sample, so RLS alone is not enough); with it off the feed's own D-74
+  // rule applies and community posts simply stop being listed (assumption A8, in the owner's ledger).
+  // D-907: only the AUTHOR keeps their own unfinished video; for everybody else (the moderator included) a video
+  // post lists only once its asset is ready.
   return sql`and p.author_user_id = ${a.authorUserId}::uuid
-         and ${memberPostVisible(a.canModerate, true)}`;
+         ${a.communitiesEnabled ? NOT_LOCKED : sql`and p.community_id is null`}
+         and ${memberPostVisible(a.canModerate, true)}
+         ${a.viewerIsAuthor ? sql`` : READY_OR_NOT_VIDEO}`;
 }
 
 /**
