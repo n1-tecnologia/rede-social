@@ -555,12 +555,12 @@ Added by Phase 12.6 planning (2026-11-27). A person's profile lists the posts th
 - [x] **GRID-09**: the author reads their own posts in every role, a follower reads the author's followers-only and member-community posts, and a holder of `moderation.manage` reads every live member's posts with no mark on the items *(D-901)*
 - [x] **GRID-10**: a member asking for an `admin_tenant` or `support_tenant` membership that is not their own receives the bare 404 identical to an unknown id, and a staff user's own membership is served *(D-897)*
 - [x] **GRID-11**: with `social` off a member target (self included) answers 404 `MODULE_DISABLED` and the web makes no request, while the admin's own grid answers 200 with organization posts only; with `feed` off every route is 404 *(D-900)*
-- [x] **GRID-12**: a post in a community locked for the viewer (the sample included) is absent from the page and the count; a community the viewer may read, a member community and an organization community post are present; with `communities` off only posts with no community are listed *(D-903)*
-- [x] **GRID-13**: a video post whose asset is not `ready` is returned only to its author (with `media[].status` `pending`, `processing`, `failed` or `rejected`) and is absent from every other viewer's page and count *(D-907)*
+- [ ] **GRID-12**: a post in a community locked for the viewer (the sample included) is absent from the page and the count; a community the viewer may read, a member community and an organization community post are present; with `communities` off only posts with no community are listed *(D-903)*
+- [ ] **GRID-13**: a video post whose asset is not `ready` is returned only to its author (with `media[].status` `pending`, `processing`, `failed` or `rejected`) and is absent from every other viewer's page and count *(D-907)*
 - [ ] **GRID-14**: `GET /v1/feed/authors/{membershipId}/count` answers `{ count }` from the same predicate as the list, and for each viewer in the matrix the count equals the number of tiles a full walk returns *(D-910)*
 - [ ] **GRID-15**: the count route answers the same 404 and 403 `follow_required` as the list, so a locked viewer learns no number *(D-902, D-910)*
 - [ ] **GRID-16**: another tenant's membership id is the bare 404, no other tenant's post appears in any page or count, and a session on another tenant's host answers `TENANT_HOST_MISMATCH` *(tenant isolation exit gate)*
-- [x] **GRID-17**: a viewer who blocked the author sees none of that author's posts and the count excludes them, and no response carries a "blocked me" signal *(D-725, T-11-03)*
+- [ ] **GRID-17**: a viewer who blocked the author sees none of that author's posts and the count excludes them, and no response carries a "blocked me" signal *(D-725, T-11-03)*
 - [ ] **GRID-18**: `GET /v1/media/{assetId}/poster` answers 302 to a Mux thumbnail whose `Location` carries only a `token` query key, for a ready video the caller may read, and the same bare 404 as playback for an unknown, hidden, non-video or non-ready asset *(D-905)*
 - [ ] **GRID-19**: no payload carries a poster or image URL: the tile source is an asset id and the host derives `/v1/media/{assetId}/poster` or `/v1/media/{assetId}/w{width}` *(D-905, T-04-23)*
 - [ ] **GRID-20**: pure functions `tileKind`, `tileExcerpt` and `tileName` derive the eight kinds and the accessible name from the existing `FeedPost`, grapheme-safe at 120 characters *(D-905, D-906, UI-D-905)*
@@ -1337,12 +1337,12 @@ Which phases cover which requirements. Updated during roadmap creation.
 | GRID-09 | Phase 12.6 | Complete |
 | GRID-10 | Phase 12.6 | Complete |
 | GRID-11 | Phase 12.6 | Complete |
-| GRID-12 | Phase 12.6 | Complete |
-| GRID-13 | Phase 12.6 | Complete |
+| GRID-12 | Phase 12.6 | Pending |
+| GRID-13 | Phase 12.6 | Pending |
 | GRID-14 | Phase 12.6 | Pending |
 | GRID-15 | Phase 12.6 | Pending |
 | GRID-16 | Phase 12.6 | Pending |
-| GRID-17 | Phase 12.6 | Complete |
+| GRID-17 | Phase 12.6 | Pending |
 | GRID-18 | Phase 12.6 | Pending |
 | GRID-19 | Phase 12.6 | Pending |
 | GRID-20 | Phase 12.6 | Pending |
