@@ -136,6 +136,10 @@
       "action": "Completar agora",
       "dismiss": "Mais tarde"
     },
+    "grid": {
+      "title": "Publicações",
+      "loading": "Carregando publicações"
+    },
     "errors": {
       "title": "Algo deu errado",
       "generic": "Algo deu errado. Tente novamente.",

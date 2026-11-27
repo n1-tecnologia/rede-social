@@ -49,6 +49,11 @@
       "body": "Esta publicação é só para quem segue {name}. Ao seguir, ela abre aqui.",
       "profile": "Ver perfil de {name}"
     },
+    "gridLock": {
+      "title": "Siga para ver as publicações",
+      "body": "As publicações de {name} aparecem aqui quando você seguir.",
+      "bodyBlocker": "Desbloqueie {name} e siga para ver as publicações."
+    },
     "directory": {
       "you": "Você",
       "messageAria": "Enviar mensagem para {nome}"
