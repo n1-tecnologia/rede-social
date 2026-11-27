@@ -1,6 +1,8 @@
 'use client';
 
 import { MediaImage } from '@rede-social/core/ui';
+import { Copy, FileText, LoaderCircle, Play, VideoOff } from 'lucide-react';
+import { type ReactNode, useState } from 'react';
 
 /**
  * One tile of the profile's publications grid (Phase 12.6: D-904, D-905, D-908). Presentational and
@@ -11,6 +13,14 @@ import { MediaImage } from '@rede-social/core/ui';
  * **A tile is ONE plain anchor** (`a`, never the framework's link: a module must not depend on the
  * framework, and a plain anchor does not prefetch, which is what 24 visible links on a page need).
  * The image inside is decorative (`alt=""`): the anchor's accessible name describes the tile.
+ *
+ * **One rendering at a time, seven kinds** (D-905, D-906, D-907): `photo` and `carousel` draw the first
+ * photo (the carousel adds the `Copy` corner chip), `video` draws its poster frame plus the `Play`
+ * chip, `text` and `file` are the flat brand square (the caption, or a `FileText` glyph), and the
+ * author-only `processing` and `failed` are a fixed dark square with a spinner or a `VideoOff` and the
+ * host's label. A tile never has two corner glyphs and never a counter, a date or a word of its own.
+ * Whatever is missing (a photo kind with no photo, a poster that fails) degrades to the neutral
+ * `bg-bg-tertiary` ground and the tile stays a working link: a broken-image glyph is never shown.
  *
  * The prop shape mirrors the web's `ProfileGridTileView` (`apps/web/lib/profile-grid-view.ts`) so the
  * host spreads one into the other; the module cannot import it (a module never imports `apps/web`).
@@ -53,26 +63,155 @@ export interface ProfilePostTileProps extends ProfilePostTileView {
 /** A tile is a third of the 680px column on a desktop (226px) and about a third of the screen on a phone. */
 const TILE_SIZES = '(min-width: 768px) 226px, 34vw';
 
-export function ProfilePostTile({ href, name, kind, photo }: ProfilePostTileProps) {
+const BASE = 'relative block aspect-square overflow-hidden';
+
+/** The ground each kind sits on: neutral for images, the shell's brand pair for text, fixed dark for the author-only tile. */
+const GROUND: Record<ProfilePostTileKind, string> = {
+  photo: 'bg-bg-tertiary',
+  carousel: 'bg-bg-tertiary',
+  video: 'bg-bg-tertiary',
+  text: 'bg-brand text-on-brand',
+  file: 'bg-brand text-on-brand',
+  processing: 'bg-black/85 text-white',
+  failed: 'bg-black/85 text-white',
+};
+
+/**
+ * The corner glyph of a carousel and of a video: white on a fixed 55% black disc, never the accent (a
+ * tenant colour over an arbitrary photograph has no guaranteed contrast). Decorative: the kind is in
+ * the tile's accessible name.
+ */
+function CornerChip({ children }: { children: ReactNode }) {
+  return (
+    <span
+      aria-hidden
+      data-testid="profile-post-tile-chip"
+      className="pointer-events-none absolute top-2 right-2 flex h-6 w-6 items-center justify-center rounded-full bg-black/55 text-white"
+    >
+      {children}
+    </span>
+  );
+}
+
+function PhotoLayer({ photo }: { photo: ProfilePostTileView['photo'] }) {
+  if (!photo) return null;
+  return (
+    <MediaImage
+      assetId={photo.assetId}
+      widths={photo.variantWidths}
+      alt=""
+      sizes={TILE_SIZES}
+      ratio="aspect-square"
+      fit="cover"
+      className="h-full w-full"
+    />
+  );
+}
+
+/**
+ * A video's poster frame: a plain lazy `img` of the host's same-origin path (a video has no Storage
+ * ladder, so `MediaImage` cannot draw it). An error hides it, so the ground and the corner chip are
+ * all that is left and a broken-image glyph is never shown.
+ */
+function PosterImage({ src, onFailed }: { src: string; onFailed: () => void }) {
+  return (
+    <img
+      src={src}
+      alt=""
+      loading="lazy"
+      decoding="async"
+      draggable={false}
+      onError={onFailed}
+      className="absolute inset-0 h-full w-full object-cover"
+    />
+  );
+}
+
+export function ProfilePostTile({
+  href,
+  name,
+  kind,
+  photo,
+  posterSrc,
+  excerpt,
+  labels,
+}: ProfilePostTileProps) {
+  // Keyed by the poster path, so pointing the tile at another post retries instead of inheriting a failure.
+  const [failedPoster, setFailedPoster] = useState<string | null>(null);
+
+  let content: ReactNode = null;
+  switch (kind) {
+    case 'photo':
+      content = <PhotoLayer photo={photo} />;
+      break;
+    case 'carousel':
+      content = (
+        <>
+          <PhotoLayer photo={photo} />
+          <CornerChip>
+            <Copy aria-hidden size={16} />
+          </CornerChip>
+        </>
+      );
+      break;
+    case 'video':
+      content = (
+        <>
+          {posterSrc !== null && failedPoster !== posterSrc ? (
+            <PosterImage src={posterSrc} onFailed={() => setFailedPoster(posterSrc)} />
+          ) : null}
+          <CornerChip>
+            <Play aria-hidden size={16} className="fill-current" />
+          </CornerChip>
+        </>
+      );
+      break;
+    case 'text':
+      content =
+        excerpt === '' ? null : (
+          <span className="flex h-full w-full items-center justify-center p-2 text-center md:p-4">
+            <span className="line-clamp-4 break-words text-sm font-bold leading-normal [overflow-wrap:anywhere] md:line-clamp-5">
+              {excerpt}
+            </span>
+          </span>
+        );
+      break;
+    case 'file':
+      content = (
+        <span className="flex h-full w-full items-center justify-center p-2 text-center md:p-4">
+          <FileText aria-hidden size={20} className="text-on-brand" />
+        </span>
+      );
+      break;
+    case 'processing':
+      content = (
+        <span className="flex h-full w-full flex-col items-center justify-center gap-1 p-2 text-center">
+          <LoaderCircle aria-hidden size={20} className="motion-safe:animate-spin" />
+          <span className="break-words text-xs font-bold">{labels.processing}</span>
+        </span>
+      );
+      break;
+    case 'failed':
+      content = (
+        <span className="flex h-full w-full flex-col items-center justify-center gap-1 p-2 text-center">
+          <VideoOff aria-hidden size={20} />
+          <span className="break-words text-xs font-bold">{labels.failed}</span>
+        </span>
+      );
+      break;
+    default:
+      break;
+  }
+
   return (
     <a
       href={href}
       aria-label={name}
       data-testid="profile-post-tile"
       data-kind={kind}
-      className="relative block aspect-square overflow-hidden bg-bg-tertiary"
+      className={`${BASE} ${GROUND[kind] ?? 'bg-bg-tertiary'}`}
     >
-      {photo ? (
-        <MediaImage
-          assetId={photo.assetId}
-          widths={photo.variantWidths}
-          alt=""
-          sizes={TILE_SIZES}
-          ratio="aspect-square"
-          fit="cover"
-          className="h-full w-full"
-        />
-      ) : null}
+      {content}
     </a>
   );
 }
