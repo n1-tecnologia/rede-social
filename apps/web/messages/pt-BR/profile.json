@@ -146,6 +146,25 @@
         "nameWithCaption": "Publicação de {name}, {kind}: {excerpt}",
         "processing": "Processando",
         "failed": "Falha no vídeo"
+      },
+      "errors": {
+        "first": "Não foi possível carregar as publicações.",
+        "more": "Não foi possível carregar mais publicações.",
+        "retry": "Tentar novamente"
+      },
+      "empty": {
+        "own": {
+          "title": "Você ainda não publicou",
+          "bodyMember": "As publicações que você fizer em Explorar aparecem aqui.",
+          "ctaMember": "Ir para Explorar",
+          "bodyAdmin": "As publicações que você fizer no Início aparecem aqui.",
+          "ctaAdmin": "Ir para o Início",
+          "bodyNoCreate": "As suas publicações aparecem aqui."
+        },
+        "visitor": {
+          "title": "Nenhuma publicação ainda",
+          "body": "Quando {name} publicar, as publicações aparecem aqui."
+        }
       }
     },
     "errors": {

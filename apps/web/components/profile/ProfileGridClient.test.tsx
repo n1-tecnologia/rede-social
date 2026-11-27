@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import type { FeedPost } from '@rede-social/module-feed/contracts';
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
@@ -242,7 +242,7 @@ describe('ProfileGridClient', () => {
     errors.mockRestore();
   });
 
-  it('a rejected call is a failed page: it does not throw into render and does not retry by itself', async () => {
+  it('UIC-10: a rejected call keeps every tile, draws the line under the last row and does not retry by itself', async () => {
     loadMore.mockRejectedValue(new Error('offline'));
     const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
     renderGrid();
@@ -251,6 +251,48 @@ describe('ProfileGridClient', () => {
     });
     expect(tiles()).toHaveLength(24);
     expect(loadMore).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('Não foi possível carregar mais publicações.')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Tentar novamente' })).toBeTruthy();
+    expect(status().textContent).toBe('');
     errors.mockRestore();
+  });
+
+  it('a refused page (ok false) is the same failure line; the sentinel is disabled while it shows', async () => {
+    loadMore.mockResolvedValue({ ok: false, code: 'generic' });
+    renderGrid();
+    await act(async () => {
+      hitSentinel();
+    });
+    expect(tiles()).toHaveLength(24);
+    expect(screen.getByTestId('profile-grid-error')).toBeTruthy();
+    // The failed page disabled the sentinel: the observer was disconnected and none is live.
+    expect(observers.filter((observer) => !observer.disconnected)).toHaveLength(0);
+    await act(async () => {
+      hitSentinel();
+    });
+    expect(loadMore).toHaveBeenCalledTimes(1);
+  });
+
+  it('the retry re-arms the sentinel and makes no call itself; the re-asked page is the SAME cursor', async () => {
+    loadMore.mockResolvedValueOnce({ ok: false, code: 'generic' });
+    renderGrid();
+    await act(async () => {
+      hitSentinel();
+    });
+    expect(loadMore).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Tentar novamente' }));
+    await act(async () => {});
+    expect(loadMore).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('profile-grid-error')).toBeNull();
+    expect(tiles()).toHaveLength(24);
+
+    loadMore.mockResolvedValueOnce({ ok: true, items: page(25, 24), nextCursor: null });
+    await act(async () => {
+      hitSentinel();
+    });
+    expect(loadMore).toHaveBeenCalledTimes(2);
+    expect(loadMore).toHaveBeenLastCalledWith(MEMBERSHIP, 'c1');
+    expect(tiles()).toHaveLength(48);
   });
 });

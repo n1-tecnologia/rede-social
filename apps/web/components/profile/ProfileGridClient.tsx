@@ -7,6 +7,7 @@ import { useTranslations } from 'next-intl';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { loadMoreProfileGridAction } from '@/app/(app)/perfil/profile-grid-actions';
 import { gridTileView, type TileTranslator } from '@/lib/profile-grid-view';
+import { ProfileGridError } from './ProfileGridError';
 import { ProfileGridSkeleton } from './ProfileGridSkeleton';
 
 export interface ProfileGridClientProps {
@@ -133,6 +134,15 @@ export function ProfileGridClient({
     }
   }, [cursor, membershipId, t]);
 
+  /**
+   * The retry RE-ARMS the sentinel rather than fetching itself. The line renders right under the
+   * sentinel, so the sentinel is on screen; re-enabling it rebuilds the observer, which fires at once for
+   * a target already intersecting. Calling `loadMore()` here as well would load two pages for one tap.
+   */
+  const retryPage = useCallback(() => {
+    setPageFailed(false);
+  }, []);
+
   return (
     <>
       <ProfilePostGrid labelledBy={headingId} tiles={tiles} labels={labels} />
@@ -143,6 +153,14 @@ export function ProfileGridClient({
         rootMargin="0px 0px 400px 0px"
         skeleton={<ProfileGridSkeleton rows={1} decorative label="" />}
       />
+      {pageFailed ? (
+        <ProfileGridError
+          kind="more"
+          message={t('grid.errors.more')}
+          retryLabel={t('grid.errors.retry')}
+          onRetry={retryPage}
+        />
+      ) : null}
       <p role="status" aria-live="polite" className="sr-only" data-testid="profile-grid-status">
         <span key={announcement.seq}>{announcement.text}</span>
       </p>
