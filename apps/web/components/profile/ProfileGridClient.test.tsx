@@ -295,4 +295,73 @@ describe('ProfileGridClient', () => {
     expect(loadMore).toHaveBeenLastCalledWith(MEMBERSHIP, 'c1');
     expect(tiles()).toHaveLength(48);
   });
+
+  it('UIC-19: at 200 tiles (eight appended pages) the DOM grows, early tiles keep their node, the order holds and focus stays', async () => {
+    const PAGE = 22;
+    const pages = new Map<string, { items: FeedPost[]; nextCursor: string | null }>();
+    for (let n = 1; n <= 8; n += 1) {
+      pages.set(`c${n}`, {
+        items: page(24 + (n - 1) * PAGE + 1, PAGE),
+        nextCursor: n === 8 ? null : `c${n + 1}`,
+      });
+    }
+    loadMore.mockImplementation(async (_id: string, cursor: string) => ({
+      ok: true,
+      ...pages.get(cursor),
+    }));
+    renderGrid();
+
+    const first = tiles()[0] as HTMLElement;
+    const middle = tiles()[10] as HTMLElement;
+    middle.focus();
+    expect(document.activeElement).toBe(middle);
+
+    for (let n = 1; n <= 8; n += 1) {
+      await act(async () => {
+        hitSentinel();
+      });
+      // Earlier tiles are the SAME nodes after every append: nothing remounts.
+      expect(first.isConnected).toBe(true);
+      expect(tiles()[0]).toBe(first);
+      expect(tiles()[10]).toBe(middle);
+      // An appended page never moves focus.
+      expect(document.activeElement).toBe(middle);
+    }
+
+    expect(loadMore).toHaveBeenCalledTimes(8);
+    expect(tiles()).toHaveLength(200);
+    // The tab order is the array order: ids 1..200, once each.
+    expect(tiles().map((tile) => tile.getAttribute('href'))).toEqual(
+      Array.from({ length: 200 }, (_, index) => `/post/${uuid(index + 1)}`),
+    );
+    // No virtual list: every tile is in the DOM, and the end of the list drew no sentinel.
+    expect(screen.getAllByRole('listitem')).toHaveLength(200);
+    expect(observers.filter((observer) => !observer.disconnected)).toHaveLength(0);
+  });
+
+  it('UIC-26: across the page boundary of 24 and 25, with two posts sharing a created_at, none repeats and none is skipped', async () => {
+    const sameInstant = '2026-11-27T10:00:00.000Z';
+    const first = page(1, 24).map((post, index) =>
+      index === 23 ? { ...post, createdAt: sameInstant } : post,
+    );
+    const second = page(25, 25).map((post, index) =>
+      index === 0 ? { ...post, createdAt: sameInstant } : post,
+    );
+    loadMore.mockResolvedValue({ ok: true, items: second, nextCursor: 'c2' });
+    renderGrid({ initialItems: first });
+
+    await act(async () => {
+      hitSentinel();
+    });
+    const expected = Array.from({ length: 49 }, (_, index) => `/post/${uuid(index + 1)}`);
+    expect(tiles().map((tile) => tile.getAttribute('href'))).toEqual(expected);
+
+    // The same 25 again (a repeated page): nothing is appended and nothing is announced anew.
+    const announced = status().textContent;
+    await act(async () => {
+      hitSentinel();
+    });
+    expect(tiles().map((tile) => tile.getAttribute('href'))).toEqual(expected);
+    expect(status().textContent).toBe(announced);
+  });
 });
