@@ -70,12 +70,15 @@
   "groups": [
     {
       "id": "feed-web",
-      "why": "The feed surfaces: the home feed, the post detail and the composer routes, and the components and helpers that render posts; the feed, comment, composer, media and share specs drive them, comunidades and moderation render and act on the same posts, the CSP walk opens a post, reels.spec opens Reels over the home feed from a video (2026-10-09), and profile.spec reads the author's Instagram line on a card (2026-10-09), and social.spec drives Explorar, the chip row and the member feed on /inicio?aba=explorar (2026-10-19). safety.spec.ts reports a comment from its menu on the post page (2026-11-20).",
+      "why": "The feed surfaces: the home feed, the post detail and the composer routes, and the components and helpers that render posts; the feed, comment, composer, media and share specs drive them, comunidades and moderation render and act on the same posts, the CSP walk opens a post, reels.spec opens Reels over the home feed from a video (2026-10-09), and profile.spec reads the author's Instagram line on a card (2026-10-09), and social.spec drives Explorar, the chip row and the member feed on /inicio?aba=explorar (2026-10-19). safety.spec.ts reports a comment from its menu on the post page (2026-11-20). profile-grid.spec.ts drives the publications grid on /perfil and /membros/[id] (2026-11-27).",
       "globs": [
         "apps/web/components/feed/**",
         "apps/web/lib/feed*",
         "apps/web/lib/{author,profile}-instagram.ts",
-        "apps/web/app/(app)/{inicio,post,criar}/**"
+        "apps/web/app/(app)/{inicio,post,criar}/**",
+        "apps/web/components/profile/ProfileGrid*",
+        "apps/web/lib/profile-grid-view*",
+        "apps/web/components/social/{ProfileGridLock,OwnPostsCount}*"
       ],
       "specs": [
         "feed.spec.ts",
@@ -94,7 +97,8 @@
         "social.spec.ts",
         "phase9-smoke.spec.ts",
         "safety.spec.ts",
-        "buyer-permissions-member.spec.ts"
+        "buyer-permissions-member.spec.ts",
+        "profile-grid.spec.ts"
       ]
     },
     {
