@@ -2,7 +2,7 @@ import { ACCESS_REFUSALS } from '@rede-social/contracts/access';
 import { redirect } from 'next/navigation';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { apiFetch } from '@/lib/api';
-import { loadPost } from './feed';
+import { getAuthorCount, getFeed, loadPost, loadProfileGrid } from './feed';
 
 /**
  * 09-11 (D-469, UI-D-499, T-09-38): `loadPost` and the 403 a stranger gets on a followers-only member
@@ -124,5 +124,183 @@ describe('loadPost - the follow-required answer', () => {
       ),
     );
     await expect(loadPost('post-id')).resolves.toEqual({ status: 'error' });
+  });
+});
+
+/**
+ * 12.6 (GRID-21, GRID-27; D-897, D-909): the web library turns the API's answers about a member's
+ * publications grid into the four states a screen renders, and the count into its four states. The
+ * claims:
+ *
+ *  1. `authorId` and `limit=24` are in the request URL (the page size is the constant, never a caller's).
+ *  2. 200 is `open`; 403 `follow_required` is `locked`; 404 and 400 (an older API) are `hidden`.
+ *  3. A 403 whose word is anything else is NEVER `locked`: it is `unavailable`.
+ *  4. A transport failure, a 5xx and a body that does not parse are `unavailable`, with a log line
+ *     that carries a code and the error string only.
+ *  5. A session refusal the bootstrap map knows is a redirect, performed outside the try/catch.
+ *  6. The count maps 200, 403 `follow_required`, 404 and 400 (absent: an older API has no route) and a
+ *     failure the same way, and never throws to the screen.
+ */
+
+const TARGET = '55555555-5555-4555-8555-555555555555';
+
+function apiRefusal(status: number, code: string, details?: Record<string, unknown>): Response {
+  return json({ error: { code, message: code, requestId: 'r', details } }, status);
+}
+
+function requestedUrl(): URL {
+  const first = vi.mocked(apiFetch).mock.calls[0]?.[0];
+  return new URL(String(first), 'http://api.test');
+}
+
+describe('getFeed - the author filter', () => {
+  it('G1: authorId rides the query string beside the page size', async () => {
+    vi.mocked(apiFetch).mockResolvedValue(json({ items: [], nextCursor: null }, 200));
+    await getFeed({ authorId: TARGET, limit: 24 });
+    const url = requestedUrl();
+    expect(url.pathname).toBe('/v1/feed');
+    expect(url.searchParams.get('authorId')).toBe(TARGET);
+    expect(url.searchParams.get('limit')).toBe('24');
+  });
+
+  it('G2: no authorId, no authorId key in the query', async () => {
+    vi.mocked(apiFetch).mockResolvedValue(json({ items: [], nextCursor: null }, 200));
+    await getFeed();
+    expect(requestedUrl().searchParams.has('authorId')).toBe(false);
+  });
+});
+
+describe('loadProfileGrid - the four answers', () => {
+  it('G3: a 200 is open with the parsed page, and asks for 24 of that author', async () => {
+    vi.mocked(apiFetch).mockResolvedValue(json({ items: [], nextCursor: 'opaque' }, 200));
+    await expect(loadProfileGrid(TARGET)).resolves.toEqual({
+      status: 'open',
+      page: { items: [], nextCursor: 'opaque' },
+    });
+    const url = requestedUrl();
+    expect(url.searchParams.get('authorId')).toBe(TARGET);
+    expect(url.searchParams.get('limit')).toBe('24');
+    expect(apiFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('G4: a 403 follow_required is locked', async () => {
+    vi.mocked(apiFetch).mockResolvedValue(
+      apiRefusal(403, 'FORBIDDEN', { access: 'follow_required' }),
+    );
+    await expect(loadProfileGrid(TARGET)).resolves.toEqual({ status: 'locked' });
+  });
+
+  it.each([
+    ['another access word', { access: 'community_locked', communityId: COMMUNITY }],
+    ['no details at all', undefined],
+    ['an empty details object', {}],
+  ])('G5: a 403 with %s is never locked: it is unavailable', async (_label, details) => {
+    vi.mocked(apiFetch).mockResolvedValue(apiRefusal(403, 'FORBIDDEN', details));
+    await expect(loadProfileGrid(TARGET)).resolves.toEqual({ status: 'unavailable' });
+    expect(redirect).not.toHaveBeenCalled();
+  });
+
+  it('G6: a 500 carrying follow_required is unavailable, never locked', async () => {
+    vi.mocked(apiFetch).mockResolvedValue(apiRefusal(500, 'X', { access: 'follow_required' }));
+    await expect(loadProfileGrid(TARGET)).resolves.toEqual({ status: 'unavailable' });
+  });
+
+  it.each([404, 400])(
+    'G7: a %i is hidden (no grid), 400 being an API older than the web',
+    async (status) => {
+      vi.mocked(apiFetch).mockResolvedValue(apiRefusal(status, 'NOT_FOUND'));
+      await expect(loadProfileGrid(TARGET)).resolves.toEqual({ status: 'hidden' });
+    },
+  );
+
+  it('G8: a bare 404 with no JSON body is hidden', async () => {
+    vi.mocked(apiFetch).mockResolvedValue(new Response(null, { status: 404 }));
+    await expect(loadProfileGrid(TARGET)).resolves.toEqual({ status: 'hidden' });
+  });
+
+  it('G9: a 500 is unavailable and logs a code and the status only', async () => {
+    vi.mocked(apiFetch).mockResolvedValue(apiRefusal(500, 'INTERNAL'));
+    await expect(loadProfileGrid(TARGET)).resolves.toEqual({ status: 'unavailable' });
+    expect(console.error).toHaveBeenCalledWith('feed.grid.load_failed', {
+      status: 500,
+      code: 'INTERNAL',
+    });
+  });
+
+  it('G10: a network failure is unavailable and logs the error string only', async () => {
+    vi.mocked(apiFetch).mockRejectedValue(new Error('socket hang up'));
+    await expect(loadProfileGrid(TARGET)).resolves.toEqual({ status: 'unavailable' });
+    expect(console.error).toHaveBeenCalledWith('feed.grid.load_failed', {
+      error: 'Error: socket hang up',
+    });
+  });
+
+  it('G11: a 200 whose body is not a page is unavailable', async () => {
+    vi.mocked(apiFetch).mockResolvedValue(json({ items: 'nope' }, 200));
+    await expect(loadProfileGrid(TARGET)).resolves.toEqual({ status: 'unavailable' });
+  });
+
+  it('G12: a session refusal the bootstrap map knows is a redirect, outside the try/catch', async () => {
+    vi.mocked(apiFetch).mockResolvedValue(apiRefusal(401, 'UNAUTHORIZED'));
+    await expect(loadProfileGrid(TARGET)).rejects.toThrow(/^redirect:/);
+    expect(redirect).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('getAuthorCount - the four answers', () => {
+  it('C1: a 200 is ok with the count, read from the sibling route with the id encoded', async () => {
+    vi.mocked(apiFetch).mockResolvedValue(json({ count: 42 }, 200));
+    await expect(getAuthorCount(TARGET)).resolves.toEqual({ status: 'ok', count: 42 });
+    expect(requestedUrl().pathname).toBe(`/v1/feed/authors/${TARGET}/count`);
+  });
+
+  it('C2: a count of zero is ok, never absent', async () => {
+    vi.mocked(apiFetch).mockResolvedValue(json({ count: 0 }, 200));
+    await expect(getAuthorCount(TARGET)).resolves.toEqual({ status: 'ok', count: 0 });
+  });
+
+  it('C3: a 403 follow_required is locked', async () => {
+    vi.mocked(apiFetch).mockResolvedValue(
+      apiRefusal(403, 'FORBIDDEN', { access: 'follow_required' }),
+    );
+    await expect(getAuthorCount(TARGET)).resolves.toEqual({ status: 'locked' });
+  });
+
+  it('C4: a 403 with another word is an error, never locked', async () => {
+    vi.mocked(apiFetch).mockResolvedValue(apiRefusal(403, 'FORBIDDEN', { access: 'other' }));
+    await expect(getAuthorCount(TARGET)).resolves.toEqual({ status: 'error' });
+  });
+
+  it.each([404, 400])(
+    'C5: a %i is absent: an older API or a hidden target keeps two cells',
+    async (status) => {
+      vi.mocked(apiFetch).mockResolvedValue(apiRefusal(status, 'NOT_FOUND'));
+      await expect(getAuthorCount(TARGET)).resolves.toEqual({ status: 'absent' });
+      expect(redirect).not.toHaveBeenCalled();
+    },
+  );
+
+  it('C6: a bare 404 with no JSON body is absent', async () => {
+    vi.mocked(apiFetch).mockResolvedValue(new Response(null, { status: 404 }));
+    await expect(getAuthorCount(TARGET)).resolves.toEqual({ status: 'absent' });
+  });
+
+  it('C7: a 500 is an error and a network failure is an error', async () => {
+    vi.mocked(apiFetch).mockResolvedValueOnce(apiRefusal(500, 'INTERNAL'));
+    await expect(getAuthorCount(TARGET)).resolves.toEqual({ status: 'error' });
+    vi.mocked(apiFetch).mockRejectedValueOnce(new Error('offline'));
+    await expect(getAuthorCount(TARGET)).resolves.toEqual({ status: 'error' });
+  });
+
+  it('C8: a 200 body that is not a { count } is an error', async () => {
+    vi.mocked(apiFetch).mockResolvedValue(json({ count: -1 }, 200));
+    await expect(getAuthorCount(TARGET)).resolves.toEqual({ status: 'error' });
+    vi.mocked(apiFetch).mockResolvedValue(json({ count: 3, extra: true }, 200));
+    await expect(getAuthorCount(TARGET)).resolves.toEqual({ status: 'error' });
+  });
+
+  it('C9: a session refusal the bootstrap map knows is a redirect', async () => {
+    vi.mocked(apiFetch).mockResolvedValue(apiRefusal(401, 'UNAUTHORIZED'));
+    await expect(getAuthorCount(TARGET)).rejects.toThrow(/^redirect:/);
   });
 });

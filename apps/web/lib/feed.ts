@@ -5,12 +5,14 @@ import {
   commentPageSchema,
   commentSchema,
   commentThreadSchema,
+  FEED_GRID_PAGE_SIZE,
   FEED_PAGE_SIZE,
   type FeedComment,
   type FeedCommentPage,
   type FeedCommentThread,
   type FeedPage,
   type FeedPost,
+  feedAuthorCountSchema,
   feedPageSchema,
   feedPostSchema,
   type LikeResult,
@@ -79,6 +81,11 @@ async function apiError(res: Response): Promise<ApiClientError> {
  * Explorar's first page and its sentinel call this one function with this one parameter, so they
  * cannot disagree about the page size or the audience. It is a filter, never an authorisation: the
  * database gate and the service predicate decide who sees what.
+ *
+ * `authorId` (12.6, D-898) narrows the SAME endpoint to one member's posts, the profile's publications
+ * grid: the `author.membershipId` every post already carries. Like the three above it is a FILTER and
+ * never an authorisation: the API decides, before any post is read, whether this viewer may open that
+ * member's grid (open, locked behind a follow, hidden), whatever the id says.
  */
 export type FeedQueryInput = {
   cursor?: string;
@@ -86,6 +93,7 @@ export type FeedQueryInput = {
   communityId?: string;
   media?: 'video';
   scope?: 'explorar';
+  authorId?: string;
 };
 
 /**
@@ -102,6 +110,7 @@ export async function getFeed(query: FeedQueryInput = {}): Promise<FeedPage> {
   if (query.communityId) search.set('communityId', query.communityId);
   if (query.media) search.set('media', query.media);
   if (query.scope) search.set('scope', query.scope);
+  if (query.authorId) search.set('authorId', query.authorId);
 
   const res = await apiFetch(`/v1/feed?${search.toString()}`);
   if (!res.ok) throw await apiError(res);
@@ -131,6 +140,95 @@ export async function loadFeed(query: FeedQueryInput = {}): Promise<FeedPage | n
 
   if (path) redirect(path);
   return page;
+}
+
+/**
+ * The four answers of a member's publications grid (12.6, GRID-21, D-909). The web NEVER infers
+ * `locked` from a follow flag, a role or a permission: it comes only from the API's 403 whose
+ * `details.access` is `follow_required`.
+ *
+ * - `open`: the first page (a 200), possibly with no items.
+ * - `locked`: 403 `follow_required`, the lock block of the profile.
+ * - `hidden`: 404, and 400 from an API older than this web (it does not know `authorId`): no grid.
+ * - `unavailable`: a transport or 5xx failure, the section's own error row.
+ */
+export type ProfileGridResult =
+  | { status: 'open'; page: FeedPage }
+  | { status: 'locked' }
+  | { status: 'hidden' }
+  | { status: 'unavailable' };
+
+/** The same four answers for the posts count of a profile (12.6, GRID-14, planner decision 4). */
+export type AuthorCountResult =
+  | { status: 'ok'; count: number }
+  | { status: 'locked' }
+  | { status: 'absent' }
+  | { status: 'error' };
+
+/**
+ * `GET /v1/feed?authorId=&limit=24` (12.6, D-897, D-909) turned into the grid's four states. Never
+ * throws to the screen. A refusal `bootstrapRedirectPath` knows becomes a navigation, performed
+ * OUTSIDE the try/catch because `redirect()` throws in Next 16. A failure logs a code and the error
+ * string only: a caption or a display name never reaches a log line.
+ */
+export async function loadProfileGrid(membershipId: string): Promise<ProfileGridResult> {
+  let path: string | null = null;
+  let result: ProfileGridResult = { status: 'unavailable' };
+  try {
+    const page = await getFeed({ authorId: membershipId, limit: FEED_GRID_PAGE_SIZE });
+    result = { status: 'open', page };
+  } catch (error) {
+    if (error instanceof ApiClientError) {
+      if (error.status === 403 && error.details?.access === FOLLOW_REQUIRED) {
+        result = { status: 'locked' };
+      } else if (error.status === 404 || error.status === 400) {
+        result = { status: 'hidden' };
+      } else {
+        path = bootstrapRedirectPath(error);
+        if (!path)
+          console.error('feed.grid.load_failed', { status: error.status, code: error.code });
+      }
+    } else {
+      console.error('feed.grid.load_failed', { error: String(error) });
+    }
+  }
+
+  if (path) redirect(path);
+  return result;
+}
+
+/**
+ * `GET /v1/feed/authors/{membershipId}/count` (12.6, GRID-14, D-910): the live posts count the counts
+ * row shows as its third cell. It answers the list's refusals byte for byte, so the mapping mirrors
+ * `loadProfileGrid`. An API older than the web has no such route and answers 404 (and 400 for a
+ * path it cannot match): both are `absent`, which keeps today's two cells and is never an error
+ * screen (GRID-27). Never throws; a session refusal is a navigation OUTSIDE the try/catch.
+ */
+export async function getAuthorCount(membershipId: string): Promise<AuthorCountResult> {
+  let path: string | null = null;
+  let result: AuthorCountResult = { status: 'error' };
+  try {
+    const res = await apiFetch(`/v1/feed/authors/${encodeURIComponent(membershipId)}/count`);
+    if (res.ok) {
+      result = { status: 'ok', count: feedAuthorCountSchema.parse(await res.json()).count };
+    } else if (res.status === 404 || res.status === 400) {
+      result = { status: 'absent' };
+    } else {
+      const error = await apiError(res);
+      if (res.status === 403 && error.details?.access === FOLLOW_REQUIRED) {
+        result = { status: 'locked' };
+      } else {
+        path = bootstrapRedirectPath(error);
+        if (!path)
+          console.error('feed.author_count_failed', { status: res.status, code: error.code });
+      }
+    }
+  } catch (error) {
+    console.error('feed.author_count_failed', { error: String(error) });
+  }
+
+  if (path) redirect(path);
+  return result;
 }
 
 /**
