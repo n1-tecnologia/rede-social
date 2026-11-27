@@ -154,3 +154,352 @@ describe('author grid tracer', () => {
     expect(page.nextCursor).toBeNull();
   });
 });
+
+/** Every table the feed module reads: the budget regex of `feed-query-budget.test.ts`. */
+const FEED_TABLES_PATTERN = 'feed_(posts|post_media|comments|likes|link_previews)';
+
+/**
+ * Runs one request and counts the statements it cost against the feed tables (`pg_stat_statements`, summed over `calls`
+ * and never over rows). `pg_stat_statements_reset()` needs the superuser connection; the API's own role must not have it.
+ */
+async function measured(run: () => Promise<Response>): Promise<{ res: Response; calls: number }> {
+  await adminSql`select pg_stat_statements_reset()`;
+  const res = await run();
+  const [row] = await adminSql<{ calls: number }[]>`
+    select coalesce(sum(calls), 0)::int as calls
+      from pg_stat_statements
+     where query ~ ${FEED_TABLES_PATTERN}`;
+  return { res, calls: row?.calls ?? -1 };
+}
+
+/** Turns a lab module on or off for a span (the way `withModuleEnabled` does) and returns the way back. */
+async function setLabModule(key: string, enabled: boolean): Promise<() => Promise<void>> {
+  const [previous] = await adminSql<{ enabled: boolean }[]>`
+    select enabled from public.tenant_modules
+     where tenant_id = ${labTenantId}::uuid and module_key = ${key}`;
+  const write = async (value: boolean | null) => {
+    if (value === null) {
+      await adminSql`
+        delete from public.tenant_modules
+         where tenant_id = ${labTenantId}::uuid and module_key = ${key}`;
+    } else {
+      await adminSql`
+        insert into public.tenant_modules (tenant_id, module_key, enabled)
+        values (${labTenantId}::uuid, ${key}, ${value})
+        on conflict (tenant_id, module_key) do update set enabled = ${value}, updated_at = now()`;
+    }
+    moduleFlags.invalidate(labTenantId);
+  };
+  await write(enabled);
+  return () => write(previous ? previous.enabled : null);
+}
+
+const follow = (from: Person, target: Person) =>
+  request(`/v1/social/follows/${target.membershipId}`, from.token, { method: 'PUT' });
+const unfollow = (from: Person, target: Person) =>
+  request(`/v1/social/follows/${target.membershipId}`, from.token, { method: 'DELETE' });
+
+async function lockOf(res: Response, label: string): Promise<Envelope> {
+  expect(res.status, label).toBe(403);
+  const body = (await res.json()) as Envelope;
+  expect(body.error.code, label).toBe('FORBIDDEN');
+  return body;
+}
+
+const UNKNOWN_UUID = '99999999-9999-4999-8999-999999999999';
+
+describe('author grid access', () => {
+  const posted: { orgPostId: string; authorPostIds: string[] } = {
+    orgPostId: '',
+    authorPostIds: [],
+  };
+
+  beforeAll(async () => {
+    // The follow graph, wired once through the API. follower follows author and the empty author; other follows
+    // x (a DIFFERENT author); author follows stranger (the reverse relation, which opens nothing for the stranger).
+    expect((await follow(people.follower, people.author)).status).toBe(200);
+    expect((await follow(people.follower, people.empty)).status).toBe(200);
+    expect((await follow(people.other, people.x)).status).toBe(200);
+    expect((await follow(people.author, people.stranger)).status).toBe(200);
+
+    const [org] = await adminSql<{ id: string }[]>`
+      insert into public.feed_posts (tenant_id, author_user_id, caption, visibility)
+      values (${labTenantId}::uuid, ${staff.adminUserId}::uuid, ${`${PREFIX}aviso da diretoria`}, 'tenant')
+      returning id`;
+    posted.orgPostId = org?.id ?? '';
+    const mine = await adminSql<{ id: string }[]>`
+      select id::text as id from public.feed_posts
+       where author_user_id = ${people.author.userId}::uuid and caption like ${`${PREFIX}%`}`;
+    posted.authorPostIds = mine.map((row) => row.id);
+    expect(posted.authorPostIds).toHaveLength(2);
+  });
+
+  it('1. D-902: a stranger gets 403 whose details are EXACTLY { access: "follow_required" }, and learns nothing else', async () => {
+    const res = await grid(people.author.membershipId, people.stranger.token);
+    const text = await res.clone().text();
+    const body = await lockOf(res, 'stranger asks the author');
+    expect(body.error.details).toEqual({ access: 'follow_required' });
+    expect(Object.keys(body.error.details ?? {})).toEqual(['access']);
+    // No author, item, count, caption or display name anywhere in the serialized body.
+    expect(text).not.toContain(PREFIX);
+    expect(text).not.toContain('items');
+    expect(text).not.toContain('author');
+    expect(text).not.toContain('count');
+    expect(text).not.toContain('nextCursor');
+  });
+
+  it('2. T-12.6-11: the lock is the same status, code and details for an author with posts and an author with none', async () => {
+    const withPosts = await grid(people.author.membershipId, people.stranger.token);
+    const without = await grid(people.empty.membershipId, people.stranger.token);
+    expect(withPosts.status).toBe(without.status);
+    expect(await bodyText(withPosts)).toBe(await bodyText(without));
+  });
+
+  it('3. EP-021: only "viewer follows author" opens the grid; the reverse relation and another follow give the lock', async () => {
+    // author follows stranger (reverse): the stranger reading the author still gets the lock.
+    await lockOf(await grid(people.author.membershipId, people.stranger.token), 'reverse follow');
+    // other follows x, not the author: the lock.
+    await lockOf(
+      await grid(people.author.membershipId, people.other.token),
+      'follows another author',
+    );
+    // the author reading their own posts is open (the seam holds the caller's own id).
+    const own = await pageOf(await grid(people.author.membershipId, people.author.token), 'self');
+    expect(ids(own.items)).toHaveLength(2);
+    // The relation is directional: the author follows the stranger, so the AUTHOR reads the stranger's grid (open,
+    // and empty), while the stranger reading the author stays locked (asserted above).
+    const reverse = await pageOf(
+      await grid(people.stranger.membershipId, people.author.token),
+      'author asks the stranger they follow',
+    );
+    expect(reverse).toEqual({ items: [], nextCursor: null });
+  });
+
+  it('4. GRID-07: a refusal costs ZERO feed statements (lock, 404 miss, 404 staff target, bare 403), with a positive control', async () => {
+    const lock = await measured(() => grid(people.author.membershipId, people.stranger.token));
+    expect(lock.res.status).toBe(403);
+    expect(lock.calls).toBe(0);
+    await lock.res.text();
+
+    const miss = await measured(() => grid(UNKNOWN_UUID, people.stranger.token));
+    expect(miss.res.status).toBe(404);
+    expect(miss.calls).toBe(0);
+    await miss.res.text();
+
+    const staffTarget = await measured(() => grid(staff.adminMembershipId, people.stranger.token));
+    expect(staffTarget.res.status).toBe(404);
+    expect(staffTarget.calls).toBe(0);
+    await staffTarget.res.text();
+
+    const support = await measured(() => grid(people.author.membershipId, tokens.labSupport));
+    expect(support.res.status).toBe(403);
+    expect(support.calls).toBe(0);
+    await support.res.text();
+
+    // Positive control: an OPEN read measures above zero, so the sum above is not a vacuous 0.
+    const open = await measured(() => grid(people.author.membershipId, people.follower.token));
+    expect(open.res.status).toBe(200);
+    expect(open.calls).toBeGreaterThan(0);
+    await open.res.text();
+  });
+
+  it('5. GRID-09: the follower, the moderator and the author list the same posts in the same order (EP-023), with no extra key for the moderator', async () => {
+    const asFollower = await pageOf(
+      await grid(people.author.membershipId, people.follower.token),
+      'follower',
+    );
+    const asModerator = await pageOf(
+      await grid(people.author.membershipId, tokens.labAdmin),
+      'moderator',
+    );
+    const asAuthor = await pageOf(
+      await grid(people.author.membershipId, people.author.token),
+      'author',
+    );
+    expect(ids(asFollower.items)).toHaveLength(2);
+    expect([...ids(asFollower.items)].sort()).toEqual([...posted.authorPostIds].sort());
+    expect(ids(asModerator.items)).toEqual(ids(asFollower.items));
+    expect(ids(asAuthor.items)).toEqual(ids(asFollower.items));
+    for (const [index, item] of asModerator.items.entries()) {
+      const same = asFollower.items[index];
+      expect(Object.keys(item).sort()).toEqual(Object.keys(same ?? {}).sort());
+    }
+    // The page carries no moderator mark: the grid has no menu.
+    for (const item of asModerator.items) expect('removal' in item).toBe(false);
+  });
+
+  it('6. EP-022: a follower, the moderator and the author themself read an author with no post as 200 empty, never 404', async () => {
+    const empty = { items: [], nextCursor: null };
+    const asFollower = await pageOf(
+      await grid(people.empty.membershipId, people.follower.token),
+      'follower',
+    );
+    expect(asFollower).toEqual(empty);
+    const asModerator = await pageOf(
+      await grid(people.empty.membershipId, tokens.labAdmin),
+      'moderator',
+    );
+    expect(asModerator).toEqual(empty);
+    const asSelf = await pageOf(await grid(people.empty.membershipId, people.empty.token), 'self');
+    expect(asSelf).toEqual(empty);
+  });
+
+  it('7. GRID-10: a member asking an admin or a support membership gets the bare 404 of an unknown uuid; staff read their OWN grid', async () => {
+    const unknown = await grid(UNKNOWN_UUID, people.stranger.token);
+    expect(unknown.status).toBe(404);
+    const unknownText = await bodyText(unknown);
+    const unknownEnvelope = JSON.parse(unknownText) as Envelope;
+    expect(unknownEnvelope.error.code).toBe('NOT_FOUND');
+    expect(unknownEnvelope.error.details).toBeUndefined();
+
+    const asksAdmin = await grid(staff.adminMembershipId, people.stranger.token);
+    expect(asksAdmin.status).toBe(404);
+    expect(await bodyText(asksAdmin)).toBe(unknownText);
+    const asksSupport = await grid(staff.supportMembershipId, people.stranger.token);
+    expect(asksSupport.status).toBe(404);
+    expect(await bodyText(asksSupport)).toBe(unknownText);
+    // Even the moderator cannot read a staff grid that is not their own: the support membership is a 404 for the admin.
+    const adminAsksSupport = await grid(staff.supportMembershipId, tokens.labAdmin);
+    expect(adminAsksSupport.status).toBe(404);
+    expect(await bodyText(adminAsksSupport)).toBe(unknownText);
+
+    // D-897: the admin's own grid is open and carries the organization posts only.
+    const own = await pageOf(await grid(staff.adminMembershipId, tokens.labAdmin), 'admin own');
+    expect(ids(own.items)).toContain(posted.orgPostId);
+    for (const item of own.items) {
+      expect(item.author.membershipId).toBe(staff.adminMembershipId);
+      expect(item.audience).toBeUndefined();
+    }
+    for (const id of posted.authorPostIds) expect(ids(own.items)).not.toContain(id);
+    // The support user's own membership is served too.
+    const supportOwn = await pageOf(
+      await grid(staff.supportMembershipId, tokens.labSupport),
+      'support own',
+    );
+    for (const item of supportOwn.items) {
+      expect(item.author.membershipId).toBe(staff.supportMembershipId);
+    }
+  });
+
+  it('8. a real support session asking a MEMBER gets the bare 403 (it cannot follow), not the lock', async () => {
+    const res = await grid(people.author.membershipId, tokens.labSupport);
+    expect(res.status).toBe(403);
+    const body = (await res.json()) as Envelope;
+    expect(body.error.code).toBe('FORBIDDEN');
+    expect(body.error.details).toBeUndefined();
+  });
+
+  it('9. D-900, EP-025, EP-026, EP-027: with social off a member target is 404 MODULE_DISABLED in the ROLE-06 order; the admin grid stays open', async () => {
+    const [emptyAdmin] = await Promise.all([
+      createSharedIdentity({
+        prefix: SHARED,
+        memberships: [{ host: 'lab', role: 'admin_tenant', displayName: `${PREFIX}admin vazio` }],
+      }),
+    ]);
+    const emptyAdminToken = await signInAs(emptyAdmin.email, SEED_PASSWORD);
+    const [emptyAdminMembership] = await adminSql<{ id: string }[]>`
+      select id::text as id from public.memberships
+       where tenant_id = ${labTenantId}::uuid and user_id = ${emptyAdmin.userId}::uuid`;
+    const emptyAdminId = emptyAdminMembership?.id ?? '';
+
+    const restore = await setLabModule('social', false);
+    try {
+      const codeOf = async (res: Response) => ((await res.json()) as Envelope).error.code;
+      const selfMember = await grid(people.author.membershipId, people.author.token);
+      expect(selfMember.status).toBe(404);
+      expect(await codeOf(selfMember)).toBe('MODULE_DISABLED');
+      const follower = await grid(people.author.membershipId, people.follower.token);
+      expect(follower.status).toBe(404);
+      expect(await codeOf(follower)).toBe('MODULE_DISABLED');
+      const moderator = await grid(people.author.membershipId, tokens.labAdmin);
+      expect(moderator.status).toBe(404);
+      expect(await codeOf(moderator)).toBe('MODULE_DISABLED');
+      // EP-027: the module answer comes BEFORE the permission, so a support user is told 404, never 403.
+      const support = await grid(people.author.membershipId, tokens.labSupport);
+      expect(support.status).toBe(404);
+      expect(await codeOf(support)).toBe('MODULE_DISABLED');
+
+      // The admin's own grid answers 200 with organization posts only (admin posts exist without the module).
+      const adminOwn = await pageOf(
+        await grid(staff.adminMembershipId, tokens.labAdmin),
+        'admin own, social off',
+      );
+      expect(ids(adminOwn.items)).toContain(posted.orgPostId);
+      // EP-026: an admin with no organization post reads 200 empty, never 404.
+      const emptyOwn = await pageOf(
+        await grid(emptyAdminId, emptyAdminToken),
+        'empty admin, social off',
+      );
+      expect(emptyOwn).toEqual({ items: [], nextCursor: null });
+    } finally {
+      await restore();
+    }
+    // Back on: the same member answer is the lock/open decision again.
+    expect((await grid(people.author.membershipId, people.follower.token)).status).toBe(200);
+  });
+
+  it('10. D-900: with the feed module off every grid route is the module 404, whatever social says', async () => {
+    const restore = await setLabModule('feed', false);
+    try {
+      for (const [membershipId, token] of [
+        [people.author.membershipId, people.author.token],
+        [people.author.membershipId, people.follower.token],
+        [staff.adminMembershipId, tokens.labAdmin],
+      ] as const) {
+        const res = await grid(membershipId, token);
+        expect(res.status).toBe(404);
+        expect(((await res.json()) as Envelope).error.code).toBe('MODULE_DISABLED');
+      }
+    } finally {
+      await restore();
+    }
+  });
+
+  it('11. GRID-08 (EP-020): follow opens, unfollow locks again, and a block between the pair locks both sides with no "blocked" signal', async () => {
+    // The plain stranger answer to compare against.
+    const plain = await bodyText(await grid(people.author.membershipId, people.other.token));
+    expect(JSON.parse(plain).error.details).toEqual({ access: 'follow_required' });
+
+    await lockOf(await grid(people.author.membershipId, people.stranger.token), 'before following');
+    expect((await follow(people.stranger, people.author)).status).toBe(200);
+    const open = await pageOf(
+      await grid(people.author.membershipId, people.stranger.token),
+      'followed',
+    );
+    expect(ids(open.items)).toHaveLength(2);
+    expect((await unfollow(people.stranger, people.author)).status).toBe(200);
+    await lockOf(
+      await grid(people.author.membershipId, people.stranger.token),
+      'after unfollowing',
+    );
+
+    // A block between the pair (the author blocks the stranger) deletes the follow rows both ways: both are strangers.
+    expect((await follow(people.stranger, people.author)).status).toBe(200);
+    expect((await follow(people.author, people.stranger)).status).toBe(200);
+    const block = await request('/v1/blocks', people.author.token, {
+      method: 'POST',
+      body: JSON.stringify({ userId: people.stranger.userId }),
+    });
+    expect(block.status).toBeLessThan(300);
+    try {
+      const fromBlocked = await grid(people.author.membershipId, people.stranger.token);
+      const fromBlocker = await grid(people.stranger.membershipId, people.author.token);
+      expect(fromBlocked.status).toBe(403);
+      expect(fromBlocker.status).toBe(403);
+      // The same body a plain unfollowing stranger gets: nothing says "blocked" or "blocked me".
+      expect(await bodyText(fromBlocked)).toBe(plain);
+      expect(await bodyText(fromBlocker)).toBe(plain);
+      expect(plain.toLowerCase()).not.toContain('block');
+    } finally {
+      const unblock = await request(`/v1/blocks/${people.stranger.userId}`, people.author.token, {
+        method: 'DELETE',
+      });
+      expect(unblock.status).toBeLessThan(300);
+    }
+    // The unblock restores nothing: the stranger is still a stranger.
+    await lockOf(
+      await grid(people.author.membershipId, people.stranger.token),
+      'after the unblock',
+    );
+  });
+});
