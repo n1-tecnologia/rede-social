@@ -565,11 +565,11 @@ Added by Phase 12.6 planning (2026-11-27). A person's profile lists the posts th
 - [x] **GRID-19**: no payload carries a poster or image URL: the tile source is an asset id and the host derives `/v1/media/{assetId}/poster` or `/v1/media/{assetId}/w{width}` *(D-905, T-04-23)*
 - [x] **GRID-20**: pure functions `tileKind`, `tileExcerpt` and `tileName` derive the eight kinds and the accessible name from the existing `FeedPost`, grapheme-safe at 120 characters *(D-905, D-906, UI-D-905)*
 - [ ] **GRID-21**: `/perfil` and `/membros/[id]` render the grid in its own `Suspense` in the UI-SPEC order, and with `social` off a member's slot renders nothing and requests nothing *(D-899, D-900)*
-- [ ] **GRID-22**: the lock block "Siga para ver as publicações" with the Seguir control replaces the grid for a locked viewer, following refreshes the route and moves focus to the section heading *(D-902)*
-- [ ] **GRID-23**: the counts row gains a first "Publicações" cell (three cells, one for the admin), the `Lock` glyph behind the lock, and an older API (no count) leaves today's two cells *(D-910)*
+- [x] **GRID-22**: the lock block "Siga para ver as publicações" with the Seguir control replaces the grid for a locked viewer, following refreshes the route and moves focus to the section heading *(D-902)*
+- [x] **GRID-23**: the counts row gains a first "Publicações" cell (three cells, one for the admin), the `Lock` glyph behind the lock, and an older API (no count) leaves today's two cells *(D-910)*
 - [ ] **GRID-24**: the grid pages 24 tiles at a time through `InfiniteScroll`, appends without duplicates, and a failing page keeps the tiles and offers an inline retry *(D-909)*
-- [ ] **GRID-25**: the owner's and the visitor's empty states render as specified and never appear to a locked viewer *(CONTEXT discretion)*
-- [ ] **GRID-26**: every new string is a pt-BR catalog key and `scripts/check-ui-literals.sh` passes; the tile package is props-only *(MOD-02, PWA-03)*
+- [x] **GRID-25**: the owner's and the visitor's empty states render as specified and never appear to a locked viewer *(CONTEXT discretion)*
+- [x] **GRID-26**: every new string is a pt-BR catalog key and `scripts/check-ui-literals.sh` passes; the tile package is props-only *(MOD-02, PWA-03)*
 - [ ] **GRID-27**: the release is expand-only and ordered (migration and API before web), no existing `.strict()` schema gains a required key, and an older web or API degrades to "no grid" *(release rule)*
 
 ### Database per tenant
@@ -1347,11 +1347,11 @@ Which phases cover which requirements. Updated during roadmap creation.
 | GRID-19 | Phase 12.6 | Complete |
 | GRID-20 | Phase 12.6 | Complete |
 | GRID-21 | Phase 12.6 | Pending |
-| GRID-22 | Phase 12.6 | Pending |
-| GRID-23 | Phase 12.6 | Pending |
+| GRID-22 | Phase 12.6 | Complete |
+| GRID-23 | Phase 12.6 | Complete |
 | GRID-24 | Phase 12.6 | Pending |
-| GRID-25 | Phase 12.6 | Pending |
-| GRID-26 | Phase 12.6 | Pending |
+| GRID-25 | Phase 12.6 | Complete |
+| GRID-26 | Phase 12.6 | Complete |
 | GRID-27 | Phase 12.6 | Pending |
 | DBT-01 | Phase 09.2 (plans 02, 14) | Complete |
 | DBT-02 | Phase 09.2 (plans 03, 14) | Complete |
