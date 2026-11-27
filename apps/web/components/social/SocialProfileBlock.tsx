@@ -3,6 +3,7 @@ import { SOCIAL_PERMISSIONS } from '@rede-social/module-social/contracts';
 import { buttonClasses, Skeleton } from '@rede-social/ui';
 import { getTranslations } from 'next-intl/server';
 import { Suspense } from 'react';
+import { getAuthorCount } from '@/lib/feed';
 import { getSocialProfile } from '@/lib/social';
 import { SocialCountsBlock } from './SocialCountsBlock';
 
@@ -17,6 +18,11 @@ export interface SocialProfileBlockProps {
   permissions: readonly string[];
   /** The page's own URL, for the "Tentar novamente" link of the inline error. */
   retryHref: string;
+  /**
+   * 12.6 (D-910): the host expects the counts row's "Publicações" cell, so the posts count is read in
+   * parallel with the social read and the skeleton draws three cells. Absent (or false): today's row.
+   */
+  postsCount?: boolean;
 }
 
 /** What the awaited half needs on top of the block's props: the viewer's `chat.direct`, already derived. */
@@ -29,11 +35,21 @@ type SocialProfileDataProps = Omit<SocialProfileBlockProps, 'permissions'> & {
  * viewer who may message, two skeleton blocks where the action pair will be (11-23, E4 loading): never a
  * button that then appears. A viewer without `chat.direct` gets one block, the Seguir button's.
  */
-export function SocialCountsSkeleton({ canChat = false }: { canChat?: boolean }) {
+export function SocialCountsSkeleton({
+  canChat = false,
+  postsCell = false,
+}: {
+  canChat?: boolean;
+  /** 12.6 (UI-D-907): a third cell while the "Publicações" cell is expected, never a "0". */
+  postsCell?: boolean;
+}) {
   return (
     <>
-      <div aria-busy className="grid grid-cols-2 border-y border-border py-4">
-        {[0, 1].map((cell) => (
+      <div
+        aria-busy
+        className={`grid ${postsCell ? 'grid-cols-3' : 'grid-cols-2'} border-y border-border py-4`}
+      >
+        {(postsCell ? [0, 1, 2] : [0, 1]).map((cell) => (
           <div key={cell} className="flex flex-col items-center gap-1">
             <Skeleton variant="text" width="2rem" className="h-4" />
             <Skeleton variant="text" width="4rem" className="h-3" />
@@ -61,17 +77,22 @@ export async function SocialProfileData({
   name,
   retryHref,
   canChat = false,
+  postsCount = false,
 }: SocialProfileDataProps) {
-  const [result, t] = await Promise.all([
+  // The count and the social read are independent requests: neither waits for the other (EP-058). The
+  // count is not read at all unless the host expects the cell.
+  const [result, t, postsResult] = await Promise.all([
     getSocialProfile(membershipId),
     getTranslations('social'),
+    postsCount ? getAuthorCount(membershipId) : Promise.resolve(null),
   ]);
 
   // A staff target, a blocked one, the module off: the profile is exactly D-45's.
   if (result.status === 'not-eligible') return null;
 
-  // The base profile has rendered; only this slot failed, and it says so (never a bare staff look).
-  if (result.status === 'error') {
+  // The base profile has rendered; only this slot failed, and it says so (never a bare staff look). A
+  // failed COUNT read is the same row (planner decision 4); an `absent` one (an older API) is no error.
+  if (result.status === 'error' || postsResult?.status === 'error') {
     return (
       <div className="flex flex-col items-center gap-3 border-y border-border px-4 py-4 text-center">
         <p className="text-sm font-normal text-danger">{t('counts.error')}</p>
@@ -98,6 +119,7 @@ export async function SocialProfileData({
       followerCount={data.followerCount}
       followingCount={data.followingCount}
       viewerFollows={data.viewerFollows}
+      {...(postsResult?.status === 'ok' ? { postCount: postsResult.count } : {})}
       canFollow={data.canFollow}
       canMessage={data.canMessage}
       blockedByViewer={data.blockedByViewer}
@@ -126,7 +148,9 @@ export function SocialProfileBlock({ permissions, ...rest }: SocialProfileBlockP
   const canChat = permissions.includes(CHAT_PERMISSIONS.direct);
 
   return (
-    <Suspense fallback={<SocialCountsSkeleton canChat={canChat} />}>
+    <Suspense
+      fallback={<SocialCountsSkeleton canChat={canChat} postsCell={rest.postsCount === true} />}
+    >
       <SocialProfileData {...rest} canChat={canChat} />
     </Suspense>
   );

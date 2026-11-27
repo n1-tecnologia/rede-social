@@ -301,3 +301,60 @@ describe('SocialCountsBlock - the blocker and the blocked member (D-722, D-723, 
     expect(screen.queryByRole('link')).toBeNull();
   });
 });
+
+describe('SocialCountsBlock - the posts cell (12.6, D-910)', () => {
+  const cells = (container: HTMLElement) => {
+    const row = container.firstElementChild?.firstElementChild as HTMLElement;
+    return Array.from(row.children).map((cell) => [
+      cell.children[0]?.textContent,
+      cell.children[1]?.textContent,
+    ]);
+  };
+
+  it('K1 (tracer): a count of 12 is the FIRST cell with the label "Publicações", followers and following after it', () => {
+    const { container } = render(block({ postCount: 12 }));
+    expect(cells(container)).toEqual([
+      ['12', 'Publicações'],
+      ['10', 'Seguidores'],
+      ['4', 'Seguindo'],
+    ]);
+    const root = container.firstElementChild?.firstElementChild as HTMLElement;
+    expect(root.className).toContain('grid-cols-3');
+    expect(root.children[0]?.tagName).toBe('DIV');
+  });
+
+  it.each([
+    [0, '0', 'Publicações'],
+    [1, '1', 'Publicação'],
+    [2, '2', 'Publicações'],
+    [9999, '9.999', 'Publicações'],
+  ])('K2 (EP-056): %i posts read "%s" with "%s"', (count, value, label) => {
+    const { container } = render(block({ postCount: count }));
+    expect(cells(container)[0]).toEqual([value, label]);
+  });
+
+  it('K3 (EP-056, UIC-21): 10 000 and up use the compact form', () => {
+    const { container } = render(block({ postCount: 12_345 }));
+    expect(cells(container)[0]?.[0]).toMatch(/^12\s?mil$/);
+  });
+
+  it("K4: no count (an older API) is today's two cells with no error", () => {
+    const { container } = render(block());
+    expect(cells(container)).toEqual([
+      ['10', 'Seguidores'],
+      ['4', 'Seguindo'],
+    ]);
+    expect(container.textContent).not.toContain('Publica');
+  });
+
+  it('K5 (EP-057): the follower and following cells are identical with and without a count', () => {
+    const without = render(block({ mode: 'own' }));
+    const root1 = without.container.firstElementChild?.firstElementChild as HTMLElement;
+    const html1 = [root1.children[0]?.outerHTML, root1.children[1]?.outerHTML];
+    cleanup();
+    const withCount = render(block({ mode: 'own', postCount: 12 }));
+    const root2 = withCount.container.firstElementChild?.firstElementChild as HTMLElement;
+    expect([root2.children[1]?.outerHTML, root2.children[2]?.outerHTML]).toEqual(html1);
+    expect(screen.getAllByRole('link')).toHaveLength(2);
+  });
+});

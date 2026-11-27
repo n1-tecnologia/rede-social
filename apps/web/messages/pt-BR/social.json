@@ -31,6 +31,7 @@
       "ariaFollowing": "Seguindo {name}, toque para deixar de seguir"
     },
     "counts": {
+      "posts": "{count, plural, =0 {Publicações} one {Publicação} other {Publicações}}",
       "followers": "{count, plural, =0 {Seguidores} one {Seguidor} other {Seguidores}}",
       "following": "Seguindo",
       "error": "Não foi possível carregar os seguidores.",

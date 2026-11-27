@@ -13,12 +13,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
  * profile carries no post list, no "Minhas publicações", no "Mensagem" (PR-6).
  */
 
-const { getSocialProfile, toast } = vi.hoisted(() => ({
+const { getSocialProfile, getAuthorCount, toast } = vi.hoisted(() => ({
   getSocialProfile: vi.fn(),
+  getAuthorCount: vi.fn(),
   toast: { show: vi.fn(), dismiss: vi.fn() },
 }));
 
 vi.mock('@/lib/social', () => ({ getSocialProfile }));
+vi.mock('@/lib/feed', () => ({ getAuthorCount }));
 vi.mock('./follow-actions', () => ({
   followAction: vi.fn(),
   unfollowAction: vi.fn(),
@@ -305,5 +307,88 @@ describe('SocialProfileData - the entry point of 11-23 (UI-D-867)', () => {
     expect(screen.queryByRole('link')).toBeNull();
     expect(screen.getByText('Seguidores')).toBeTruthy();
     expect(container.querySelector('.pt-4')).toBeNull();
+  });
+});
+
+describe('SocialProfileData - the posts cell (12.6, D-910)', () => {
+  const rowCells = (container: HTMLElement) => {
+    const row = container.firstElementChild?.firstElementChild?.firstElementChild as HTMLElement;
+    return Array.from(row.children).map((cell) => [
+      cell.children[0]?.textContent,
+      cell.children[1]?.textContent,
+    ]);
+  };
+
+  it('Q1 (tracer): a count of 12 reaches the first cell, the follower cells are as shipped', async () => {
+    getSocialProfile.mockResolvedValue(profile({ followerCount: 3, followingCount: 2 }));
+    getAuthorCount.mockResolvedValue({ status: 'ok', count: 12 });
+    const { container } = await renderData({ postsCount: true });
+    expect(getAuthorCount).toHaveBeenCalledWith(ID);
+    expect(rowCells(container)).toEqual([
+      ['12', 'Publicações'],
+      ['3', 'Seguidores'],
+      ['2', 'Seguindo'],
+    ]);
+  });
+
+  it('Q2: the count is not read at all unless the host expects the cell', async () => {
+    getSocialProfile.mockResolvedValue(profile());
+    const { container } = await renderData();
+    expect(getAuthorCount).not.toHaveBeenCalled();
+    expect(rowCells(container)).toHaveLength(2);
+  });
+
+  it("Q3 (GRID-27): an absent count (an older API) leaves today's two cells with no error", async () => {
+    getSocialProfile.mockResolvedValue(profile());
+    getAuthorCount.mockResolvedValue({ status: 'absent' });
+    const { container } = await renderData({ postsCount: true });
+    expect(rowCells(container)).toEqual([
+      ['3', 'Seguidores'],
+      ['2', 'Seguindo'],
+    ]);
+    expect(container.textContent).not.toContain('Não foi possível');
+  });
+
+  it('Q4 (UIC-13): a failed count read shows the shipped counts error row with its retry link', async () => {
+    getSocialProfile.mockResolvedValue(profile());
+    getAuthorCount.mockResolvedValue({ status: 'error' });
+    await renderData({ postsCount: true });
+    expect(screen.getByText('Não foi possível carregar os seguidores.')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Tentar novamente' }).getAttribute('href')).toBe(
+      `/membros/${ID}`,
+    );
+  });
+
+  it('Q5 (EP-058): the two reads start together, neither waits for the other', async () => {
+    const order: string[] = [];
+    getSocialProfile.mockImplementation(async () => {
+      order.push('social:start');
+      await Promise.resolve();
+      return profile();
+    });
+    getAuthorCount.mockImplementation(async () => {
+      order.push('count:start');
+      return { status: 'ok', count: 1 };
+    });
+    await renderData({ postsCount: true });
+    expect(order.slice(0, 2).sort()).toEqual(['count:start', 'social:start']);
+  });
+
+  it('Q6 (UIC-08): the skeleton draws three cells while the posts cell is expected, never a 0', () => {
+    const { container } = render(<SocialCountsSkeleton postsCell />);
+    const row = container.firstElementChild as HTMLElement;
+    expect(row.getAttribute('aria-busy')).toBe('true');
+    expect(row.className).toContain('grid-cols-3');
+    expect(row.children).toHaveLength(3);
+    expect(container.textContent).toBe('');
+  });
+
+  it('Q7: the host that expects the cell gets the three-cell skeleton in its Suspense fallback', () => {
+    const element = SocialProfileBlock({
+      ...BASE,
+      permissions: ['social.participate'],
+      postsCount: true,
+    }) as ReactElement<{ fallback: ReactElement<{ postsCell: boolean }> }>;
+    expect(element.props.fallback.props.postsCell).toBe(true);
   });
 });

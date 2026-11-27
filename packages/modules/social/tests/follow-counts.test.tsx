@@ -79,3 +79,74 @@ describe('FollowCounts', () => {
     expect(html).not.toContain('cursor-pointer');
   });
 });
+
+/**
+ * 12.6 (D-910, UI-D-907, A-UI-11): the optional "Publicações" cell. It is FIRST, a plain `div` in both
+ * modes, and the Seguidores and Seguindo cells are byte-identical with and without it. Absent, the row
+ * is today's two cells (an API older than the web); alone it is the admin's one-cell row.
+ */
+const POSTS = { value: '12', label: 'posts-label' };
+
+describe('FollowCounts - the posts cell (12.6)', () => {
+  it('P1 (tracer): three cells in a grid-cols-3 row, posts FIRST in DOM order', () => {
+    const { container } = render(
+      <FollowCounts posts={POSTS} followers={FOLLOWERS} following={FOLLOWING} />,
+    );
+    const root = container.firstElementChild as HTMLElement;
+    expect(root.className).toContain('grid-cols-3');
+    expect(root.className).toContain('border-y');
+    expect(root.className).toContain('border-border');
+    expect(root.className).toContain('py-4');
+    expect(root.children).toHaveLength(3);
+    const labels = Array.from(root.children).map((cell) => cell.children[1]?.textContent);
+    expect(labels).toEqual(['posts-label', 'followers-label', 'following-label']);
+    const first = root.children[0] as HTMLElement;
+    expect(first.children[0]?.textContent).toBe('12');
+    expect(first.children[0]?.className).toContain('tabular-nums');
+  });
+
+  it('P2: the posts cell is never a link, even when the other two are (own mode)', () => {
+    render(
+      <FollowCounts
+        posts={{ ...POSTS, href: '/nope', ariaLabel: 'x' }}
+        followers={{ ...FOLLOWERS, href: '/perfil/seguidores', ariaLabel: 'f' }}
+        following={{ ...FOLLOWING, href: '/perfil/seguindo', ariaLabel: 'g' }}
+      />,
+    );
+    const links = screen.getAllByRole('link');
+    expect(links).toHaveLength(2);
+    expect(links.map((link) => link.getAttribute('href'))).toEqual([
+      '/perfil/seguidores',
+      '/perfil/seguindo',
+    ]);
+    expect(screen.getByText('posts-label').closest('a')).toBeNull();
+  });
+
+  it("P3: absent posts is today's two-cell row (an API older than the web)", () => {
+    const { container } = render(<FollowCounts followers={FOLLOWERS} following={FOLLOWING} />);
+    const root = container.firstElementChild as HTMLElement;
+    expect(root.className).toContain('grid-cols-2');
+    expect(root.className).not.toContain('grid-cols-3');
+    expect(root.children).toHaveLength(2);
+  });
+
+  it('P4: posts alone is the one-cell row of the admin', () => {
+    const { container } = render(<FollowCounts posts={POSTS} />);
+    const root = container.firstElementChild as HTMLElement;
+    expect(root.className).toContain('grid-cols-1');
+    expect(root.className).toContain('border-y');
+    expect(root.children).toHaveLength(1);
+  });
+
+  it('P5 (EP-057): the Seguidores and Seguindo cells are byte-identical with and without posts', () => {
+    const without = render(<FollowCounts followers={FOLLOWERS} following={FOLLOWING} />);
+    const root1 = without.container.firstElementChild as HTMLElement;
+    const html1 = [root1.children[0]?.outerHTML, root1.children[1]?.outerHTML];
+    cleanup();
+    const withPosts = render(
+      <FollowCounts posts={POSTS} followers={FOLLOWERS} following={FOLLOWING} />,
+    );
+    const root2 = withPosts.container.firstElementChild as HTMLElement;
+    expect([root2.children[1]?.outerHTML, root2.children[2]?.outerHTML]).toEqual(html1);
+  });
+});

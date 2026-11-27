@@ -5,18 +5,12 @@ import { Button, buttonClasses, useToast } from '@rede-social/ui';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { useRef, useState } from 'react';
+import { formatFollowCount } from '@/lib/format-follow-count';
 import { FollowControl } from './FollowControl';
 import { unblockMemberAction } from './follow-actions';
 
-/**
- * A count as the counts row prints it: the full number in pt-BR ("1.234"), and compact notation from
- * 10 000 ("12 mil") so a count never outgrows its cell (UI-D-501, E06 long-text and overflow).
- */
-export function formatFollowCount(value: number): string {
-  return new Intl.NumberFormat('pt-BR', {
-    notation: value >= 10_000 ? 'compact' : 'standard',
-  }).format(value);
-}
+// Moved to a plain module so a server component can call it; re-exported for the shipped import path.
+export { formatFollowCount };
 
 export interface SocialCountsBlockProps {
   /**
@@ -30,6 +24,11 @@ export interface SocialCountsBlockProps {
   followerCount: number;
   followingCount: number;
   viewerFollows: boolean;
+  /**
+   * 12.6 (D-910): the viewer's posts count, the counts row's FIRST cell. Absent when the API did not send
+   * one (an older API, the count read absent): the row is then today's two cells, with no error.
+   */
+  postCount?: number;
   /**
    * 11-23 (D-720, D-722, UI-D-867): the finished facts of the social read, all optional because an API older
    * than the web does not send them (the zone then reads as the shipped one). The zone is driven by these and
@@ -61,7 +60,8 @@ export interface SocialCountsBlockProps {
  * LINK to `/conversas/com/{membershipId}`, so following is not required), stacked below 360px with Seguir
  * first. The link is drawn only when the viewer holds `chat.direct` and `canMessage` is not false. A member
  * the viewer BLOCKED sees neither button but one "Desbloquear"; a member who was blocked sees NOTHING in the
- * zone, not even a wrapper (D-722, D-725). The profile shows no post count (D-471).
+ * zone, not even a wrapper (D-722, D-725). The counts row's first cell is the posts count (12.6, D-910; it
+ * replaces D-471's "no post count").
  */
 export function SocialCountsBlock({
   mode,
@@ -70,6 +70,7 @@ export function SocialCountsBlock({
   followerCount: initialFollowerCount,
   followingCount,
   viewerFollows,
+  postCount,
   canFollow,
   canMessage,
   blockedByViewer,
@@ -100,6 +101,14 @@ export function SocialCountsBlock({
   return (
     <div className="flex flex-col">
       <FollowCounts
+        {...(postCount === undefined
+          ? {}
+          : {
+              posts: {
+                value: formatFollowCount(postCount),
+                label: t('counts.posts', { count: postCount }),
+              },
+            })}
         followers={{
           value: formatFollowCount(followerCount),
           label: t('counts.followers', { count: followerCount }),
