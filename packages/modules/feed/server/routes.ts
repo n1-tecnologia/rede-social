@@ -33,6 +33,7 @@ import {
   getPost,
   likeComment,
   likePost,
+  listAuthorFeed,
   listComments,
   listCommunityFeed,
   listFeed,
@@ -99,16 +100,16 @@ const listRoute = createRoute({
   responses: {
     200: {
       description:
-        "One keyset page of the tenant's feed, newest first. `nextCursor` is non-null exactly when another post exists; it is OPAQUE and must be passed back untouched.\n\nWithout `communityId` this is the MERGED feed (D-73): tenant-wide posts and community posts interleaved by `created_at desc, id desc`, with no per-source cap and no ranking. Every item carries `community` — `null` for a tenant-wide post, `{ id, name, slug }` for a community post (D-71). When the tenant does not have the `communities` module the same endpoint returns only tenant-wide posts and the community rows are untouched (D-74).\n\nWith `communityId` it is that community's own posts, same ordering and same cursor envelope (COMM-03).\n\nWith `media=video` either page is narrowed to posts whose `mediaKind` is `video` and whose video asset is `ready` — same ordering, same cursor envelope (REELS-03); a video still transcoding is absent here while the unfiltered feed lists it. Any other `media` value is a 400.\n\nWith `scope=explorar` (09-03, EXPL-02) the page is the member posts of the people the caller follows plus the caller's own, newest first; a holder of `moderation.manage` reads every live member's. It is chronological and following-only, never ranked. The ordinary feed never lists a member post, even for a follower. `scope` cannot be combined with `communityId` or `media` (400 `VALIDATION_FAILED`, `scope_conflict`). A member post carries `audience: 'followers'`; an organization post carries no `audience` key. An EMPTY first Explorar page of a non-moderator also carries `followsAnyone` (true when the caller follows at least one live member, false otherwise); the key is absent on a page with items, on a cursor page and for a moderator (09-04, UI-D-494). With `media=video` the page is Reels 'Todos': the organization's videos plus the videos of the people the caller follows and their own (D-480); a moderator sees member videos in Explorar, not here.",
+        "One keyset page of the tenant's feed, newest first. `nextCursor` is non-null exactly when another post exists; it is OPAQUE and must be passed back untouched.\n\nWithout `communityId` this is the MERGED feed (D-73): tenant-wide posts and community posts interleaved by `created_at desc, id desc`, with no per-source cap and no ranking. Every item carries `community` — `null` for a tenant-wide post, `{ id, name, slug }` for a community post (D-71). When the tenant does not have the `communities` module the same endpoint returns only tenant-wide posts and the community rows are untouched (D-74).\n\nWith `communityId` it is that community's own posts, same ordering and same cursor envelope (COMM-03).\n\nWith `media=video` either page is narrowed to posts whose `mediaKind` is `video` and whose video asset is `ready` — same ordering, same cursor envelope (REELS-03); a video still transcoding is absent here while the unfiltered feed lists it. Any other `media` value is a 400.\n\nWith `scope=explorar` (09-03, EXPL-02) the page is the member posts of the people the caller follows plus the caller's own, newest first; a holder of `moderation.manage` reads every live member's. It is chronological and following-only, never ranked. The ordinary feed never lists a member post, even for a follower. `scope` cannot be combined with `communityId` or `media` (400 `VALIDATION_FAILED`, `scope_conflict`). A member post carries `audience: 'followers'`; an organization post carries no `audience` key. An EMPTY first Explorar page of a non-moderator also carries `followsAnyone` (true when the caller follows at least one live member, false otherwise); the key is absent on a page with items, on a cursor page and for a moderator (09-04, UI-D-494). With `media=video` the page is Reels 'Todos': the organization's videos plus the videos of the people the caller follows and their own (D-480); a moderator sees member videos in Explorar, not here.\n\nWith `authorId` (12.6, D-898) — the `author.membershipId` every post carries — the page is that member's posts the caller may open, newest first, on the same projection, ordering expression and cursor envelope (24 per page when the web asks for it); a holder of `moderation.manage` and the author themself pass the gate, an organization post is open to every member. It is a filter, never an authorisation, and cannot be combined with `communityId`, `media` or `scope` (400 `VALIDATION_FAILED`, `author_conflict`).",
       content: { 'application/json': { schema: feedPageSchema } },
     },
     403: {
       description:
-        '`scope=explorar` for a caller who holds neither `social.participate` nor `moderation.manage` (a support user, D-475).',
+        "`scope=explorar`, or `authorId` for a membership that is not the caller's own, for a caller who holds neither `social.participate` nor `moderation.manage` (a support user, D-475). `authorId` for a member the caller does not follow (and who is not the caller, and the caller is no moderator): `details` are EXACTLY `{ access: 'follow_required' }` (D-902), with no author, post, count or name, and the same answer whether or not the member has posts.",
     },
     404: {
       description:
-        "`communityId` names no community visible to this tenant — unknown, another tenant's, removed, or the tenant does not have the `communities` module. One bare code, no details (D-23). `scope=explorar` answers 404 `MODULE_DISABLED` while the tenant does not have the `social` module.",
+        "`communityId` names no community visible to this tenant — unknown, another tenant's, removed, or the tenant does not have the `communities` module. One bare code, no details (D-23). `scope=explorar` answers 404 `MODULE_DISABLED` while the tenant does not have the `social` module. `authorId` answers the same bare 404 for an unknown id, another tenant's, a blocked or removed member and an `admin_tenant` or `support_tenant` membership that is not the caller's own (D-897, D-467), and 404 `MODULE_DISABLED` for a member target (the caller's own included) while `social` is off (D-900).",
     },
   },
 });
@@ -430,6 +431,31 @@ export const feedRoutes = feed
   .openapi(listRoute, async (c) => {
     const query = c.req.valid('query');
     const ctx = c.get('ctx');
+    if (query.authorId !== undefined) {
+      // 12.6 (GRID-02, D-898): the author filter is a FILTER, never an authorisation, and it names no community,
+      // no Reels narrowing and no Explorar audience: the pair is a client bug, answered at the boundary with the
+      // closed code before anything is read (the `scope_conflict` shape).
+      if (
+        query.communityId !== undefined ||
+        query.media !== undefined ||
+        query.scope !== undefined
+      ) {
+        throw new ApiError(400, 'VALIDATION_FAILED', {
+          issues: [{ path: 'authorId', message: 'author_conflict' }],
+        });
+      }
+      // Read once, BEFORE the service opens its transaction (the comment-removal rule, T-08-08). The literal
+      // `social.participate` is the published permission value composed for the role `member` only, so a
+      // moderator is let through by `moderation.manage`; feed cannot import the social module (MOD-02).
+      const granted = await permissionsForRequest(ctx);
+      return c.json(
+        await listAuthorFeed(ctx, query, {
+          canModerate: granted.includes('moderation.manage'),
+          canParticipate: granted.includes('social.participate'),
+        }),
+        200,
+      );
+    }
     if (query.scope !== undefined) {
       // 09-03 (EXPL-02): a member post has no community and Reels' member lane has its own predicate,
       // so the pair is a client bug, answered at the boundary with the closed code.

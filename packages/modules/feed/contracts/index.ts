@@ -24,6 +24,14 @@ export const FEED_PAGE_SIZE = 10;
 export const FEED_MAX_PAGE_SIZE = 25;
 
 /**
+ * 12.6 (D-909): the page size of the profile's publications grid. 24 is a multiple of 3, so every page
+ * of a three-column grid closes its last row, and it is under `FEED_MAX_PAGE_SIZE` (the API refuses a
+ * larger `limit` with a 400 rather than clamping it). The web asks for EXACTLY this and never takes
+ * `limit` from a caller.
+ */
+export const FEED_GRID_PAGE_SIZE = 24;
+
+/**
  * The longest cursor this endpoint will look at. The envelope (`@rede-social/core/server/paging`) is a
  * base64url JSON object carrying an ISO timestamp and a uuid, so 512 characters is already generous;
  * the bound exists so a megabyte of "cursor" is refused before it is decoded.
@@ -60,7 +68,7 @@ export const FEED_AUDIENCES = ['tenant', 'followers', 'community'] as const;
 export type FeedAudience = (typeof FEED_AUDIENCES)[number];
 
 /**
- * `GET /v1/feed?limit=&cursor=&communityId=&media=&scope=`. `.strict()`: an unknown query key fails loudly (the
+ * `GET /v1/feed?limit=&cursor=&communityId=&media=&scope=&authorId=`. `.strict()`: an unknown query key fails loudly (the
  * 03-03 rule).
  *
  * **`communityId` is a FILTER, never an authorisation.** Present, the page is that community's own
@@ -83,6 +91,14 @@ export type FeedAudience = (typeof FEED_AUDIENCES)[number];
  * predicate decide what each caller may read. It cannot be combined with `communityId` or `media`
  * (a member post has no community; the member lane of Reels arrives with its own predicate): the
  * route answers 400 `VALIDATION_FAILED` for the pair.
+ *
+ * **`authorId` is a FILTER too, never an authorisation (12.6, D-898).** It is the `author.membershipId`
+ * every `FeedPost` already carries, the same id `/membros/[membershipId]` uses. Present, the page is that
+ * member's posts that THIS viewer may open, newest first, on the same projection, the same ordering
+ * expression and the same cursor envelope. What the caller may read is decided in the service BEFORE any
+ * post is read (a stranger gets the closed `follow_required` refusal, a staff id or another tenant's id
+ * the bare 404), never by the id. It cannot be combined with `communityId`, `media` or `scope` (400
+ * `VALIDATION_FAILED`, `author_conflict`).
  */
 export const feedQuerySchema = z
   .object({
@@ -91,6 +107,7 @@ export const feedQuerySchema = z
     communityId: z.uuid().optional(),
     media: z.enum(['video']).optional(),
     scope: z.enum(FEED_SCOPES).optional(),
+    authorId: z.uuid().optional(),
   })
   .strict();
 export type FeedQuery = z.infer<typeof feedQuerySchema>;

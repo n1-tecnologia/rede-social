@@ -812,6 +812,138 @@ export async function listCommunityFeed(
 }
 
 /**
+ * 12.6 (D-897, D-900, D-902; RESEARCH Pattern 1): who the author grid of `GET /v1/feed?authorId=` is for,
+ * decided from ONE statement over `memberships` and the kernel's follow seam, BEFORE any feed table is read.
+ * A refusal therefore costs ZERO statements against the feed tables, and a stranger gets the same answer for an
+ * author with posts and an author without (PR-2).
+ *
+ * The decision table, in this order and nothing else:
+ *
+ *   1. no live row for the id in the tenant lane (unknown, another tenant's, blocked, invited, removed) -> bare 404
+ *   2. the target is not a `member` and is not the caller's own membership (the admin's and the support team's
+ *      profile stay closed to members, D-467, D-897) -> the same bare 404
+ *   3. a `member` target (the caller's own included) while the `social` module is off -> 404 `MODULE_DISABLED` (D-900)
+ *   4. not self, and the caller holds neither `social.participate` nor `moderation.manage` (a real support user,
+ *      who cannot follow) -> bare 403
+ *   5. not self, not a moderator, and the target is not in `SOCIAL_VISIBLE_AUTHOR_IDS` (the caller plus the live
+ *      followees) -> 403 whose `details` are EXACTLY `{ access: 'follow_required' }`: no author, no count, no name (D-902)
+ *   6. otherwise open
+ *
+ * `opts` come from the ROUTE, read from `permissionsForRequest` once BEFORE this transaction opens (the
+ * comment-removal rule, T-08-08). A moderator holds no `social.participate` (composed for `member` only), which is why
+ * the fourth row asks for either permission and never `requirePermission('social.participate')`.
+ *
+ * The follow fact comes only from the kernel seam: the feed module never names or reads a social table (MOD-02).
+ */
+export async function resolveAuthorGrid(
+  ctx: RequestContext,
+  membershipId: string,
+  opts: { canModerate: boolean; canParticipate: boolean },
+): Promise<{ userId: string; isSelf: boolean }> {
+  const target = await withTenantTx(ctx, async (tx) => {
+    const rows = await tx.execute<{
+      id: string;
+      user_id: string;
+      role: string;
+      is_self: boolean;
+      readable: boolean;
+    }>(sql`
+      select m.id, m.user_id, m.role,
+             (m.user_id = ${ctx.userId}::uuid) as is_self,
+             (m.user_id = any (${SOCIAL_VISIBLE_AUTHOR_IDS})) as readable
+        from memberships m
+       where m.id = ${membershipId}::uuid
+         and m.status = 'active' and m.blocked_at is null and m.deleted_at is null
+       limit 1`);
+    return rows[0];
+  });
+  if (!target) throw new ApiError(404, 'NOT_FOUND');
+  const isSelf = target.is_self === true;
+  if (target.role !== 'member' && !isSelf) throw new ApiError(404, 'NOT_FOUND');
+  // The flag is read after the statement above has released its connection (the one-connection rule).
+  if (target.role === 'member' && !(await moduleFlags.isEnabled(ctx, 'social'))) {
+    throw new ApiError(404, 'MODULE_DISABLED');
+  }
+  if (!isSelf && !opts.canModerate && !opts.canParticipate) throw new ApiError(403, 'FORBIDDEN');
+  if (!isSelf && !opts.canModerate && target.readable !== true) {
+    throw new ApiError(403, 'FORBIDDEN', { access: FOLLOW_REQUIRED });
+  }
+  return { userId: target.user_id, isSelf };
+}
+
+/**
+ * 12.6 (D-901, RESEARCH Pattern 1): the author grid's predicate, ONE fragment appended to `feedPage`'s own base
+ * conditions (`p.deleted_at is null`, `c.deleted_at is null`, `NOT_BLOCKED_AUTHOR`). It is the post page's rule
+ * (`memberPostVisible(canModerate, true)`) restricted to one author, so every tile is a post `getPost` serves; the
+ * author reads their own posts, a holder of `moderation.manage` passes the gate, and an organization post is open
+ * to every member who can read the feed.
+ *
+ * `authorUserId` is the user id resolved by `resolveAuthorGrid`, written as a typed literal so the planner can use
+ * `feed_posts_tenant_author_created_idx` (a join on `memberships` would drive the plan from the wrong table).
+ * `viewerIsAuthor` and `communitiesEnabled` are part of the option shape on purpose: the locked-community, the
+ * communities-off and the non-ready-video exclusions of plan 12.6-04 are added to THIS function, so the list and the
+ * count of plan 12.6-05 read one fragment and cannot drift.
+ */
+function authorGridPredicate(a: {
+  authorUserId: string;
+  viewerIsAuthor: boolean;
+  canModerate: boolean;
+  communitiesEnabled: boolean;
+}): ReturnType<typeof sql> {
+  return sql`and p.author_user_id = ${a.authorUserId}::uuid
+         and ${memberPostVisible(a.canModerate, true)}`;
+}
+
+/**
+ * `GET /v1/feed?authorId=<membershipId>` (12.6, GRID-01, D-898, D-909) — one author's posts that THIS viewer may
+ * open, newest first, 24 per page when the web asks for `FEED_GRID_PAGE_SIZE`.
+ *
+ * The `listCommunityFeed` shape: the target is resolved FIRST (`resolveAuthorGrid`, one statement that reads no
+ * feed table, and which throws the whole decision table), then the UNCHANGED `feedPage` runs with
+ * `authorGridPredicate`. One ordering expression, one cursor envelope and one projection with the feed, and the
+ * list stays at ONE statement against the feed tables. The grid has no moderation menu, so no `removal` rides it.
+ */
+export async function listAuthorFeed(
+  ctx: RequestContext,
+  query: FeedQuery,
+  opts: { canModerate: boolean; canParticipate: boolean },
+): Promise<FeedPage> {
+  if (query.authorId === undefined) throw new ApiError(404, 'NOT_FOUND');
+  const target = await resolveAuthorGrid(ctx, query.authorId, opts);
+  const communitiesEnabled = await moduleFlags.isEnabled(ctx, 'communities');
+  const page = await feedPage(
+    ctx,
+    query,
+    authorGridPredicate({
+      authorUserId: target.userId,
+      viewerIsAuthor: target.isSelf,
+      canModerate: opts.canModerate,
+      communitiesEnabled,
+    }),
+    { canModerate: false },
+  );
+
+  // The SHAPE of the read: ids, counts and booleans. A caption is member content and never reaches a log line.
+  log.info(
+    {
+      event: 'feed.author_list',
+      tenantId: ctx.tenantId,
+      userId: ctx.userId,
+      requestId: ctx.requestId,
+      membershipId: query.authorId,
+      limit: query.limit,
+      returned: page.items.length,
+      hasNext: page.nextCursor !== null,
+      self: target.isSelf,
+      canModerate: opts.canModerate,
+    },
+    'author feed listed',
+  );
+
+  return page;
+}
+
+/**
  * `GET /v1/feed/video-communities` (REELS-04, D-117, D-119, D-120) — the communities worth a Reels
  * lane: the tenant's ACTIVE, not-deleted communities holding at least one post `?media=video` would
  * list, newest activity first, at most `FEED_VIDEO_COMMUNITIES_CAP`, in ONE statement.
