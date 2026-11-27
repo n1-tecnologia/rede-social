@@ -4,11 +4,11 @@ current_phase: 11
 current_phase_name: Rede Social - Direct Messages, Member Blocking and Reports
 current_plan: 28
 status: human_needed
-stopped_at: Phase 12.6 context gathered (Phase 11 still open, waiting for the owner's closure word)
-last_updated: "2026-11-27T13:59:02.179Z"
+stopped_at: Phase 12.6 UI-SPEC approved (Phase 11 still open, waiting for the owner's closure word)
+last_updated: "2026-11-27T14:18:12.470Z"
 last_activity: 2026-11-25
 last_activity_desc: Phase 11.1 closed by developer closure (UAT 7/7 on his word, security 75/75, verification passed with acknowledged gaps); pointer back on Phase 11
-state_head: 75b4c3741ecb294d3ef80bb89e83b9aaf11c4632
+state_head: e59a91312f6693f1486b334301c383b64f74676a
 progress:
   total_phases: 37
   completed_phases: 0
@@ -1379,6 +1379,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-27T13:59:01.115Z
-Stopped at: Phase 12.6 context gathered (Phase 11 still open, waiting for the owner's closure word)
-Resume file: .planning/phases/12.6-grade-de-publicacoes-no-perfil/12.6-CONTEXT.md
+Last session: 2026-11-27T14:18:11.272Z
+Stopped at: Phase 12.6 UI-SPEC approved (Phase 11 still open, waiting for the owner's closure word)
+Resume file: .planning/phases/12.6-grade-de-publicacoes-no-perfil/12.6-UI-SPEC.md
