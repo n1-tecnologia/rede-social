@@ -548,7 +548,7 @@ Added by Phase 12.6 planning (2026-11-27). A person's profile lists the posts th
 - [x] **GRID-02**: `authorId` is a strict uuid on the `.strict()` query; combined with `communityId`, `media` or `scope` the answer is 400 `VALIDATION_FAILED` with `issues[0].message = 'author_conflict'` and nothing is read *(D-898)*
 - [x] **GRID-03**: a grid page holds at most `FEED_GRID_PAGE_SIZE = 24` posts (a multiple of 3 below `FEED_MAX_PAGE_SIZE`), and a limit-1 walk over two posts with the identical `created_at` returns each exactly once *(D-909)*
 - [x] **GRID-04**: one author page and one count each cost at most one statement against the feed tables, and `FEED_LIST_STATEMENT_BUDGET` stays 1 *(D-898 discretion)*
-- [ ] **GRID-05**: the expand-only migration adds `feed_posts_tenant_author_created_idx (tenant_id, author_user_id, created_at desc nulls first, id desc nulls first) where deleted_at is null`, and the author statement plans through it by name with no `Seq Scan on feed_posts` on a volume fixture that includes another tenant's rows *(D-898 discretion)*
+- [x] **GRID-05**: the expand-only migration adds `feed_posts_tenant_author_created_idx (tenant_id, author_user_id, created_at desc nulls first, id desc nulls first) where deleted_at is null`, and the author statement plans through it by name with no `Seq Scan on feed_posts` on a volume fixture that includes another tenant's rows *(D-898 discretion)*
 - [x] **GRID-06**: for every viewer in the matrix (author, follower, stranger, moderator, support, other-tenant), every post the grid lists is one `GET /v1/feed/posts/{id}` serves to that viewer *(D-901)*
 - [x] **GRID-07**: a viewer who is not the author, does not follow a member author and is not a holder of `moderation.manage` receives 403 `FORBIDDEN` with `details = { access: 'follow_required' }` and no other key, identically whether or not the author has posts, before any feed table is read *(D-902)*
 - [x] **GRID-08**: following the author opens the grid on the next read and unfollowing or blocking closes it, with no post fact in any refused answer *(D-902)*
@@ -561,16 +561,16 @@ Added by Phase 12.6 planning (2026-11-27). A person's profile lists the posts th
 - [x] **GRID-15**: the count route answers the same 404 and 403 `follow_required` as the list, so a locked viewer learns no number *(D-902, D-910)*
 - [x] **GRID-16**: another tenant's membership id is the bare 404, no other tenant's post appears in any page or count, and a session on another tenant's host answers `TENANT_HOST_MISMATCH` *(tenant isolation exit gate)*
 - [x] **GRID-17**: a viewer who blocked the author sees none of that author's posts and the count excludes them, and no response carries a "blocked me" signal *(D-725, T-11-03)*
-- [ ] **GRID-18**: `GET /v1/media/{assetId}/poster` answers 302 to a Mux thumbnail whose `Location` carries only a `token` query key, for a ready video the caller may read, and the same bare 404 as playback for an unknown, hidden, non-video or non-ready asset *(D-905)*
+- [x] **GRID-18**: `GET /v1/media/{assetId}/poster` answers 302 to a Mux thumbnail whose `Location` carries only a `token` query key, for a ready video the caller may read, and the same bare 404 as playback for an unknown, hidden, non-video or non-ready asset *(D-905)*
 - [x] **GRID-19**: no payload carries a poster or image URL: the tile source is an asset id and the host derives `/v1/media/{assetId}/poster` or `/v1/media/{assetId}/w{width}` *(D-905, T-04-23)*
 - [x] **GRID-20**: pure functions `tileKind`, `tileExcerpt` and `tileName` derive the eight kinds and the accessible name from the existing `FeedPost`, grapheme-safe at 120 characters *(D-905, D-906, UI-D-905)*
-- [ ] **GRID-21**: `/perfil` and `/membros/[id]` render the grid in its own `Suspense` in the UI-SPEC order, and with `social` off a member's slot renders nothing and requests nothing *(D-899, D-900)*
+- [x] **GRID-21**: `/perfil` and `/membros/[id]` render the grid in its own `Suspense` in the UI-SPEC order, and with `social` off a member's slot renders nothing and requests nothing *(D-899, D-900)*
 - [x] **GRID-22**: the lock block "Siga para ver as publicações" with the Seguir control replaces the grid for a locked viewer, following refreshes the route and moves focus to the section heading *(D-902)*
 - [x] **GRID-23**: the counts row gains a first "Publicações" cell (three cells, one for the admin), the `Lock` glyph behind the lock, and an older API (no count) leaves today's two cells *(D-910)*
-- [ ] **GRID-24**: the grid pages 24 tiles at a time through `InfiniteScroll`, appends without duplicates, and a failing page keeps the tiles and offers an inline retry *(D-909)*
+- [x] **GRID-24**: the grid pages 24 tiles at a time through `InfiniteScroll`, appends without duplicates, and a failing page keeps the tiles and offers an inline retry *(D-909)*
 - [x] **GRID-25**: the owner's and the visitor's empty states render as specified and never appear to a locked viewer *(CONTEXT discretion)*
 - [x] **GRID-26**: every new string is a pt-BR catalog key and `scripts/check-ui-literals.sh` passes; the tile package is props-only *(MOD-02, PWA-03)*
-- [ ] **GRID-27**: the release is expand-only and ordered (migration and API before web), no existing `.strict()` schema gains a required key, and an older web or API degrades to "no grid" *(release rule)*
+- [x] **GRID-27**: the release is expand-only and ordered (migration and API before web), no existing `.strict()` schema gains a required key, and an older web or API degrades to "no grid" *(release rule)*
 
 ### Database per tenant
 
@@ -1330,7 +1330,7 @@ Which phases cover which requirements. Updated during roadmap creation.
 | GRID-02 | Phase 12.6 | Complete |
 | GRID-03 | Phase 12.6 | Complete |
 | GRID-04 | Phase 12.6 | Complete |
-| GRID-05 | Phase 12.6 | Pending |
+| GRID-05 | Phase 12.6 | Complete |
 | GRID-06 | Phase 12.6 | Complete |
 | GRID-07 | Phase 12.6 | Complete |
 | GRID-08 | Phase 12.6 | Complete |
@@ -1343,16 +1343,16 @@ Which phases cover which requirements. Updated during roadmap creation.
 | GRID-15 | Phase 12.6 | Complete |
 | GRID-16 | Phase 12.6 | Complete |
 | GRID-17 | Phase 12.6 | Complete |
-| GRID-18 | Phase 12.6 | Pending |
+| GRID-18 | Phase 12.6 | Complete |
 | GRID-19 | Phase 12.6 | Complete |
 | GRID-20 | Phase 12.6 | Complete |
-| GRID-21 | Phase 12.6 | Pending |
+| GRID-21 | Phase 12.6 | Complete |
 | GRID-22 | Phase 12.6 | Complete |
 | GRID-23 | Phase 12.6 | Complete |
-| GRID-24 | Phase 12.6 | Pending |
+| GRID-24 | Phase 12.6 | Complete |
 | GRID-25 | Phase 12.6 | Complete |
 | GRID-26 | Phase 12.6 | Complete |
-| GRID-27 | Phase 12.6 | Pending |
+| GRID-27 | Phase 12.6 | Complete |
 | DBT-01 | Phase 09.2 (plans 02, 14) | Complete |
 | DBT-02 | Phase 09.2 (plans 03, 14) | Complete |
 | DBT-03 | Phase 09.2 (plan 03) | Complete |

@@ -2363,7 +2363,7 @@ Plans:
 **Requirements**: GRID-01..GRID-27 (new `### Profile post grid (Phase 12.6)` group added by Phase 12.6 planning, 2026-11-27)
 **UI hint**: yes - a three-column square grid on `/perfil` and the member profile, per the reference print.
 **Open questions for discuss-phase**: whose profile gets the grid (the member's own, another member's, the tenant admin's, or all); how the grid honours the audience rules (admin posts for everyone, a member's post only for their followers, locked communities); what a tile shows for text-only, image, carousel and video posts; what a tap opens; paging and empty state.
-**Plans:** 10/11 plans executed (planned 2026-11-27: 11 plans in 9 waves; the database, poster, author-read, predicate, count and web data-layer plans (01 to 06) run first and are not gated; plans 07 to 10 draw the new screens and stop at their guard until Igor approves sketch 027 (`approved: true` in `.planning/sketches/027-phase-12.6-designed-screens/README.md`, never written by an agent); plan 11 is the release plan)
+**Plans:** 11/11 plans executed (planned 2026-11-27: 11 plans in 9 waves; the database, poster, author-read, predicate, count and web data-layer plans (01 to 06) run first and are not gated; plans 07 to 10 draw the new screens and stop at their guard until Igor approves sketch 027 (`approved: true` in `.planning/sketches/027-phase-12.6-designed-screens/README.md`, never written by an agent); plan 11 is the release plan)
 
 Plans:
 
@@ -2403,7 +2403,7 @@ Plans:
 
 **Wave 9** *(blocked on Wave 8 completion)*
 
-- [ ] 12.6-11-PLAN.md — Release notes in `docs/DEPLOY.md`, the owner's ledger `12.6-MANUAL-PROOFS.md`, the api-coverage line and the phase exit gate
+- [x] 12.6-11-PLAN.md — Release notes in `docs/DEPLOY.md`, the owner's ledger `12.6-MANUAL-PROOFS.md`, the api-coverage line and the phase exit gate
 
 ### Phase 13: App nativo iOS e Android por tenant (white-label)
 
