@@ -10753,6 +10753,41 @@ describe('TENANT-04 — the Phase 3 surface: media, playback, members, profile',
     }
   });
 
+  it("poster sweep: tenant B cannot reach tenant A's video poster (bare 404, no Location), beside each owner's own 302 and a refused unauthenticated call (12.6-02, GRID-18, T-12.6-06)", async () => {
+    // The same id from tenant B's session answers exactly like an id that names nothing: the tenant
+    // lane makes the foreign row a miss, so there is no signed thumbnail to hand out.
+    const foreign = await request(`/v1/media/${assets.demoVideo}/poster`, tokens.labAdmin);
+    const unknown = await request(`/v1/media/${crypto.randomUUID()}/poster`, tokens.labAdmin);
+    expect(foreign.status).toBe(404);
+    expect(foreign.headers.get('location')).toBeNull();
+    expect(unknown.status).toBe(404);
+    const raw = await foreign.text();
+    // Identical but for the per-request id.
+    const withoutRequestId = (text: string) => text.replace(/"requestId":"[^"]*"/, '');
+    expect(withoutRequestId(raw)).toBe(withoutRequestId(await unknown.text()));
+    for (const needle of ['image.mux.com', 'token', 'fake-playback-iso-privado-da-demo.mp4']) {
+      expect(raw).not.toContain(needle);
+    }
+
+    // Positive control: each community's own admin gets the token-only 302 for its own video.
+    for (const [token, assetId] of [
+      [tokens.demoAdmin, assets.demoVideo],
+      [tokens.labAdmin, assets.labVideo],
+    ] as const) {
+      const own = await api.request(`/v1/media/${assetId}/poster`, {
+        headers: { authorization: `Bearer ${token}` },
+        redirect: 'manual',
+      });
+      expect(own.status).toBe(302);
+      const url = new URL(own.headers.get('location') ?? '');
+      expect(url.host).toBe('image.mux.com');
+      expect([...url.searchParams.keys()]).toEqual(['token']);
+    }
+
+    // No session: refused before any lookup.
+    expect((await request(`/v1/media/${assets.demoVideo}/poster`)).status).toBe(401);
+  });
+
   it("k. playback token: tenant B's admin cannot mint one for tenant A's ready video", async () => {
     const foreign = await request(`/v1/media/${assets.demoVideo}/playback`, tokens.labAdmin);
     expect(foreign.status).toBe(404);

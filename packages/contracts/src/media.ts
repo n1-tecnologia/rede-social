@@ -396,6 +396,16 @@ export function mediaVariantUrl(assetId: string, variant: string): string {
   return `/v1/media/${assetId}/${variant}`;
 }
 
+/**
+ * The STABLE path of a video's poster frame (12.6, GRID-19, D-905). A payload carries ONLY the asset
+ * id; the host derives this path and the same-origin proxy answers a `302` to the provider's signed
+ * thumbnail. No image url is ever stored, returned in JSON or logged: the signed url exists only in
+ * the `Location` header of that redirect.
+ */
+export function mediaPosterUrl(assetId: string): string {
+  return `/v1/media/${assetId}/poster`;
+}
+
 /** The `<input accept="...">` string for a (kind, purpose) pair; empty when the pair is not allowed. */
 export function mediaAcceptFor(kind: MediaKind, purpose: MediaPurpose): string {
   return (MEDIA_LIMITS[kind][purpose]?.mimes ?? []).join(',');

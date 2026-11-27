@@ -7,6 +7,7 @@ import {
   MEDIA_LIMITS,
   MEDIA_PURPOSES,
   mediaAcceptFor,
+  mediaPosterUrl,
   mediaStartBodySchema,
   PLAYBACK_TOKEN_MARGIN_SECONDS,
   PLAYBACK_TOKEN_MAX_TTL_SECONDS,
@@ -273,5 +274,16 @@ describe('media contract: the audio kind and the voice purpose (12.5-01)', () =>
       classifyMediaFile({ type: 'audio/mp4', size: 6 * 1024 * 1024 + 1 }, 'audio', 'voice'),
     ).toBe('size');
     expect(mediaAcceptFor('audio', 'voice')).toBe('audio/webm,audio/mp4,audio/ogg');
+  });
+});
+
+describe('media contract: the poster path (12.6, GRID-19, D-905)', () => {
+  const ID = '00000000-0000-4000-8000-000000000001';
+
+  it('mediaPosterUrl is the stable same-origin path, with no host and no query', () => {
+    expect(mediaPosterUrl(ID)).toBe(`/v1/media/${ID}/poster`);
+    expect(mediaPosterUrl(ID)).not.toMatch(/^https?:/);
+    expect(mediaPosterUrl(ID)).not.toContain('?');
+    expect(mediaPosterUrl(ID)).not.toContain('mux.com');
   });
 });

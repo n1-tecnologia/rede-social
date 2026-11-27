@@ -117,6 +117,8 @@ export const ISOLATION_INVENTORY: Record<string, IsolationEntry> = {
   // The storage-minting routes: each has a cross-tenant 404 beside the OWNER's positive control in
   // `storage sweep` (T-03-56); the older single-direction cases j, k, l, m and p still run too.
   'GET /v1/media/:assetId/playback': { case: 'storage sweep' },
+  // 12.6-02 (GRID-18, T-12.6-06): the poster is the playback gate's twin; a foreign id is the bare 404.
+  'GET /v1/media/:assetId/poster': { case: 'poster sweep' },
   'POST /v1/media/uploads': { case: 'storage sweep' },
   'POST /v1/media/uploads/:assetId/complete': { case: 'storage sweep' },
   'GET /v1/media/:assetId/:variant': { case: 'storage sweep' },
