@@ -188,7 +188,9 @@ export function createMuxVideoProvider(config: MuxVideoProviderConfig): VideoPro
           keyId: config.signingKeyId,
           keySecret: config.signingKeyPrivate,
           expiration: `${opts.expiresInSeconds}s`,
-          type: ['thumbnail'],
+          // The size is a CLAIM of the token (the SDK's `TypeWithParams`, params are strings), never
+          // a url parameter: Mux rejects thumbnail options in the url of a signed playback id.
+          type: [['thumbnail', { width: String(opts.width) }]],
         });
         const token = asString(tokens['thumbnail-token']);
         if (!token) throw new VideoProviderError('unavailable');

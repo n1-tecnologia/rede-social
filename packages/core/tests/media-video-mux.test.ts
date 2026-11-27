@@ -7,10 +7,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
  * make every reconciliation a silent no-op (or worse, a wrong transition).
  */
 
-const { uploadsRetrieve, assetsRetrieve, uploadsCreate } = vi.hoisted(() => ({
+const { uploadsRetrieve, assetsRetrieve, uploadsCreate, signPlaybackId } = vi.hoisted(() => ({
   uploadsRetrieve: vi.fn(),
   assetsRetrieve: vi.fn(),
   uploadsCreate: vi.fn(),
+  signPlaybackId: vi.fn(),
 }));
 
 vi.mock('@mux/mux-node', () => ({
@@ -19,6 +20,7 @@ vi.mock('@mux/mux-node', () => ({
       uploads: { retrieve: uploadsRetrieve, create: uploadsCreate },
       assets: { retrieve: assetsRetrieve },
     };
+    jwt = { signPlaybackId };
   },
 }));
 
@@ -39,6 +41,7 @@ beforeEach(() => {
   uploadsRetrieve.mockReset();
   assetsRetrieve.mockReset();
   uploadsCreate.mockReset();
+  signPlaybackId.mockReset();
 });
 
 describe('mux getUploadState — the reconciliation lookup (quick-260929-ltf)', () => {
@@ -183,5 +186,48 @@ describe('mux createDirectUpload - the upload window (quick 261118-glh)', () => 
     const { VIDEO_UPLOAD_TTL_S } = await import('../server/media/video/types');
     const { MEDIA_PENDING_TTL_MS } = await import('../server/media/limits');
     expect(VIDEO_UPLOAD_TTL_S * 1000).toBeLessThan(MEDIA_PENDING_TTL_MS);
+  });
+});
+
+describe('mux signPoster — the sized thumbnail claim (12.6, GRID-18, D-905)', () => {
+  const PLAYBACK_ID = 'pb/with space';
+
+  it('P1: signs ONE thumbnail token with the width in the claims, never in the url', async () => {
+    signPlaybackId.mockResolvedValue({ 'thumbnail-token': 'jwt.thumb.token' });
+
+    const { url } = await provider.signPoster(PLAYBACK_ID, { expiresInSeconds: 3600, width: 640 });
+
+    expect(signPlaybackId).toHaveBeenCalledTimes(1);
+    expect(signPlaybackId).toHaveBeenCalledWith(PLAYBACK_ID, {
+      keyId: 'test-signing-key-id',
+      keySecret: 'test-signing-key-private',
+      expiration: '3600s',
+      type: [['thumbnail', { width: '640' }]],
+    });
+
+    const parsed = new URL(url);
+    expect(parsed.host).toBe('image.mux.com');
+    expect(parsed.pathname).toBe(`/${encodeURIComponent(PLAYBACK_ID)}/thumbnail.jpg`);
+    expect([...parsed.searchParams.keys()]).toEqual(['token']);
+    expect(parsed.searchParams.get('token')).toBe('jwt.thumb.token');
+  });
+
+  it('P2: an SDK failure maps to a VideoProviderError', async () => {
+    signPlaybackId.mockRejectedValue(new Error('private key is malformed'));
+    const error = await provider
+      .signPoster('pb1', { expiresInSeconds: 3600, width: 640 })
+      .catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(VideoProviderError);
+    // The adapter message never carries the SDK's own text.
+    expect((error as Error).message).not.toContain('malformed');
+  });
+
+  it('P3: a result with no thumbnail token is unavailable', async () => {
+    signPlaybackId.mockResolvedValue({});
+    const error = await provider
+      .signPoster('pb1', { expiresInSeconds: 3600, width: 640 })
+      .catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(VideoProviderError);
+    expect((error as InstanceType<typeof VideoProviderError>).kind).toBe('unavailable');
   });
 });

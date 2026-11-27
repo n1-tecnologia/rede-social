@@ -184,6 +184,22 @@ describe('fake video provider — playback tokens and the delete recorder', () =
     expect(new Set(Object.values(tokens)).size).toBe(3);
   });
 
+  it('signPoster is deterministic, on the image host, and carries only a token key', async () => {
+    const provider = createFakeVideoProvider();
+    const opts = { expiresInSeconds: 3600, width: 640 };
+    const first = await provider.signPoster('pb-1', opts);
+    const second = await provider.signPoster('pb-1', opts);
+    expect(first).toEqual(second);
+    const url = new URL(first.url);
+    expect(url.host).toBe('image.mux.com');
+    expect(url.pathname).toBe('/pb-1/thumbnail.jpg');
+    expect([...url.searchParams.keys()]).toEqual(['token']);
+    expect(url.searchParams.get('token')).toBeTruthy();
+    // A different width is a different credential.
+    const wider = await provider.signPoster('pb-1', { ...opts, width: 1280 });
+    expect(wider.url).not.toBe(first.url);
+  });
+
   it('deleteAsset records the call on the seam, so the duration-cap path is assertable', async () => {
     const provider = createFakeVideoProvider();
     await provider.deleteAsset('asset-too-long');
