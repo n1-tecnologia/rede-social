@@ -6,10 +6,12 @@ import { Suspense } from 'react';
 import { OwnerPanelSection } from '@/components/dashboard/OwnerPanelSection';
 import { ActivitySkeleton } from '@/components/profile/activity/ActivitySkeleton';
 import { ProfileCompletenessCard } from '@/components/profile/ProfileCompletenessCard';
+import { ProfileGrid } from '@/components/profile/ProfileGridSection';
 import { ProfileHero, ProfileHeroAction } from '@/components/profile/ProfileHero';
 import { ProfileRailSkeleton, ProfileSection } from '@/components/profile/ProfileSection';
 import { MyAnswersSection, MyAnswersSkeleton } from '@/components/profile-form/MyAnswersSection';
 import { NewQuestionsNotice } from '@/components/profile-form/NewQuestionsNotice';
+import { OwnPostsCount } from '@/components/social/OwnPostsCount';
 import { SocialProfileBlock } from '@/components/social/SocialProfileBlock';
 import { adminIconFor } from '@/lib/admin-icon';
 import { readAdminIconChoice } from '@/lib/admin-icon-cookie';
@@ -24,6 +26,7 @@ import {
   readsCommunityAccess,
 } from '@/lib/profile-activity-view';
 import { profileFormSurfaces } from '@/lib/profile-form/profile-surfaces';
+import { profileGridAsk } from '@/lib/profile-grid-view';
 import { splitProfileBio } from '@/lib/profile-instagram';
 import { getHostTenant } from '@/lib/tenant-host';
 import { ProfileActivity } from './ProfileActivity';
@@ -40,9 +43,17 @@ import { ProfileEventsRail } from './ProfileEventsRail';
  *   "Membros" row is gone with them: a member no longer learns who is in the community (`/membros`
  *   is the staff's, `member-directory`);
  * - the follower and following counts (`SocialProfileBlock mode="own"`, 09-10, D-468), only for a viewer
- *   holding `social.participate`: the same two cells as another member's profile, but here they are
- *   links to the PRIVATE lists `/perfil/seguidores` and `/perfil/seguindo`, which take no id. No post
- *   count, no "Minhas publicações", no "Mensagem" (D-471);
+ *   holding `social.participate`: the same cells as another member's profile, but here the follower
+ *   cells are links to the PRIVATE lists `/perfil/seguidores` and `/perfil/seguindo`, which take no id.
+ *   No "Mensagem" (D-471). **12.6 (D-898) reversed the part of D-471 that said no post list and no post
+ *   count: the profile screens now carry a third cell, "Publicações", and the publications grid under
+ *   the counts (D-899); Início and Explorar are untouched.** The admin has no follower counts (D-467),
+ *   so for that role the "Publicações" cell stands alone (`OwnPostsCount`);
+ * - the publications grid (`ProfileGrid`, 12.6, D-897, D-899, D-900): in the SAME flex group as the
+ *   counts (16px between them, the grid full-bleed outside the `px-4` wrapper), in its OWN `Suspense`
+ *   so a slow or failing grid never delays or blanks the profile. `profileGridAsk` decides first
+ *   whether this screen asks at all: a member with `social` off gets today's markup byte for byte
+ *   (no group, no cell, no grid, no request); the admin's own grid keeps asking with `social` off;
  * - "Complete seu perfil" (`ProfileCompletenessCard`): the warning, only while the photo, the bio or
  *   the Instagram is missing, from the profile the page already holds (it waits for nothing). It is
  *   all that is left of the "Atividades" dashboard, which the owner removed on 2026-10-13;
@@ -96,6 +107,13 @@ export default async function ProfilePage({
   const flags = moduleFlags(bootstrap.modules);
   const role = bootstrap.membership.role;
   preloadProfileSections(flags, role);
+  // D-900: decided before any render work. False means no group, no cell, no grid and no request.
+  const askGrid = profileGridAsk({
+    target: 'own',
+    role,
+    permissions: bootstrap.permissions,
+    modules: bootstrap.modules,
+  });
 
   const [t, tf, ta, profile, iconChoice] = await Promise.all([
     getTranslations('profile'),
@@ -169,15 +187,49 @@ export default async function ProfilePage({
         }
       />
 
-      <div className="px-4 empty:hidden">
-        <SocialProfileBlock
-          mode="own"
-          membershipId={profile.membershipId}
-          name={profile.displayName}
-          permissions={bootstrap.permissions}
-          retryHref="/perfil"
-        />
-      </div>
+      {/* D-899: the counts and the grid share ONE flex group, so the page's `gap-8` does not apply
+          between them (16px). Without the grid (`social` off for a member) the wrapper is exactly
+          today's, with no extra flex item. */}
+      {askGrid ? (
+        <div className="flex flex-col gap-4 empty:hidden">
+          {role === 'admin_tenant' ? (
+            <div className="px-4 empty:hidden">
+              <OwnPostsCount membershipId={profile.membershipId} />
+            </div>
+          ) : null}
+          {role === 'member' ? (
+            <div className="px-4 empty:hidden">
+              <SocialProfileBlock
+                mode="own"
+                membershipId={profile.membershipId}
+                name={profile.displayName}
+                permissions={bootstrap.permissions}
+                retryHref="/perfil"
+                postsCount
+              />
+            </div>
+          ) : null}
+          <ProfileGrid
+            target="own"
+            membershipId={profile.membershipId}
+            name={profile.displayName}
+            role={role}
+            permissions={bootstrap.permissions}
+            modules={bootstrap.modules}
+            retryHref="/perfil"
+          />
+        </div>
+      ) : (
+        <div className="px-4 empty:hidden">
+          <SocialProfileBlock
+            mode="own"
+            membershipId={profile.membershipId}
+            name={profile.displayName}
+            permissions={bootstrap.permissions}
+            retryHref="/perfil"
+          />
+        </div>
+      )}
 
       {/* The completeness card and, directly under it (or in its place when it is not shown), the
           "Há perguntas novas" notice (12-14, D-586, UI-D-589): a member with news about optional
