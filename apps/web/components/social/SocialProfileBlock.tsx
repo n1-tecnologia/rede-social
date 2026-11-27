@@ -120,6 +120,7 @@ export async function SocialProfileData({
       followingCount={data.followingCount}
       viewerFollows={data.viewerFollows}
       {...(postsResult?.status === 'ok' ? { postCount: postsResult.count } : {})}
+      {...(postsResult?.status === 'locked' ? { postsLocked: true } : {})}
       canFollow={data.canFollow}
       canMessage={data.canMessage}
       blockedByViewer={data.blockedByViewer}

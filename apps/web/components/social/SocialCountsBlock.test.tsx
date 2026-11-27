@@ -45,6 +45,7 @@ vi.mock('./follow-actions', () => ({
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh, push: vi.fn() }) }));
 
 const { SocialCountsBlock } = await import('./SocialCountsBlock');
+const { consumeFocusAfterFollow } = await import('./post-focus');
 
 const ID = '11111111-1111-4111-8111-111111111111';
 
@@ -356,5 +357,84 @@ describe('SocialCountsBlock - the posts cell (12.6, D-910)', () => {
     const root2 = withCount.container.firstElementChild?.firstElementChild as HTMLElement;
     expect([root2.children[1]?.outerHTML, root2.children[2]?.outerHTML]).toEqual(html1);
     expect(screen.getAllByRole('link')).toHaveLength(2);
+  });
+});
+
+describe('SocialCountsBlock - the locked cell and the refresh (12.6, D-902)', () => {
+  const firstCell = (container: HTMLElement) => {
+    const row = container.firstElementChild?.firstElementChild as HTMLElement;
+    return row.children[0] as HTMLElement;
+  };
+
+  it('L1 (UIC-44 cell): a locked cell is the lock glyph and the lock name, NO digit, three columns kept', () => {
+    const { container } = render(block({ postsLocked: true }));
+    const row = container.firstElementChild?.firstElementChild as HTMLElement;
+    expect(row.className).toContain('grid-cols-3');
+    expect(row.children).toHaveLength(3);
+    const cell = row.children[0] as HTMLElement;
+    expect(cell.getAttribute('role')).toBe('group');
+    expect(cell.getAttribute('aria-label')).toBe('Publicações, bloqueado. Siga para ver.');
+    expect(cell.textContent).toBe('Publicações');
+    expect(/\d/.test(cell.textContent ?? '')).toBe(false);
+    expect(cell.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
+    expect(cell.querySelector('.h-6')).toBeTruthy();
+  });
+
+  it('L2: a locked cell wins over a number (a count is never printed behind the lock)', () => {
+    const { container } = render(block({ postsLocked: true, postCount: 12 }));
+    const cell = firstCell(container);
+    expect(/\d/.test(cell.textContent ?? '')).toBe(false);
+  });
+
+  it('L3 (EP-057): the follower and following cells sit unchanged next to a locked cell', () => {
+    const { container } = render(block({ postsLocked: true }));
+    const row = container.firstElementChild?.firstElementChild as HTMLElement;
+    expect([row.children[1]?.textContent, row.children[2]?.textContent]).toEqual([
+      '10Seguidores',
+      '4Seguindo',
+    ]);
+  });
+
+  it('L4 (EP-058): a follow while locked refreshes the route and marks the focus, the cell stays locked until the server answers', async () => {
+    follow.mockResolvedValue({ ok: true, following: true, followerCount: 11 });
+    const { container } = render(block({ postsLocked: true }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button'));
+    });
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('11')).toBeTruthy();
+    const cell = firstCell(container);
+    expect(cell.getAttribute('role')).toBe('group');
+    expect(/\d/.test(cell.textContent ?? '')).toBe(false);
+    expect(consumeFocusAfterFollow(ID)).toBe(true);
+  });
+
+  it('L5: a follow on an OPEN grid never refreshes the route (the shipped behaviour)', async () => {
+    follow.mockResolvedValue({ ok: true, following: true, followerCount: 11 });
+    render(block({ postCount: 5 }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button'));
+    });
+    expect(refresh).not.toHaveBeenCalled();
+    expect(consumeFocusAfterFollow(ID)).toBe(false);
+  });
+
+  it('L6: a failed follow keeps the cell locked and does not refresh', async () => {
+    follow.mockResolvedValue({ ok: false });
+    render(block({ postsLocked: true }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button'));
+    });
+    expect(refresh).not.toHaveBeenCalled();
+    expect(consumeFocusAfterFollow(ID)).toBe(false);
+  });
+
+  it('L7: the pair (Seguir beside Enviar mensagem) refreshes too while locked', async () => {
+    follow.mockResolvedValue({ ok: true, following: true, followerCount: 11 });
+    render(block({ postsLocked: true, canChat: true, canMessage: true }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Seguir Marcos' }));
+    });
+    expect(refresh).toHaveBeenCalledTimes(1);
   });
 });

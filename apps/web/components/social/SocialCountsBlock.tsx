@@ -4,10 +4,11 @@ import { FollowCounts } from '@rede-social/module-social/ui';
 import { Button, buttonClasses, useToast } from '@rede-social/ui';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
-import { useRef, useState } from 'react';
+import { useRef, useState, useTransition } from 'react';
 import { formatFollowCount } from '@/lib/format-follow-count';
 import { FollowControl } from './FollowControl';
 import { unblockMemberAction } from './follow-actions';
+import { markFocusAfterFollow } from './post-focus';
 
 // Moved to a plain module so a server component can call it; re-exported for the shipped import path.
 export { formatFollowCount };
@@ -29,6 +30,13 @@ export interface SocialCountsBlockProps {
    * one (an older API, the count read absent): the row is then today's two cells, with no error.
    */
   postCount?: number;
+  /**
+   * 12.6 (D-902): the API said the viewer's posts are behind the lock (a 403 `follow_required` on the count
+   * route), never inferred from `viewerFollows`. The cell then shows a lock glyph and the accessible name
+   * "Publicações, bloqueado. Siga para ver." and NO number; a follow from this block's control refreshes the
+   * route (the follower count changes at once, the cell opens only when the server's answer arrives, EP-058).
+   */
+  postsLocked?: boolean;
   /**
    * 11-23 (D-720, D-722, UI-D-867): the finished facts of the social read, all optional because an API older
    * than the web does not send them (the zone then reads as the shipped one). The zone is driven by these and
@@ -71,6 +79,7 @@ export function SocialCountsBlock({
   followingCount,
   viewerFollows,
   postCount,
+  postsLocked = false,
   canFollow,
   canMessage,
   blockedByViewer,
@@ -92,6 +101,16 @@ export function SocialCountsBlock({
     setSeenBlocked(blockedByViewer);
     setUnblocked(false);
   }
+  // A follow while the grid is locked refreshes the route so the cell, the lock block and the grid all read the
+  // server's answer; the heading takes focus when the grid arrives (the one-shot mark, as LockedPostScreen).
+  const router = useRouter();
+  const [, startRefresh] = useTransition();
+  const onFollowed = postsLocked
+    ? () => {
+        markFocusAfterFollow(membershipId);
+        startRefresh(() => router.refresh());
+      }
+    : undefined;
   const own = mode === 'own';
   const blocker = !own && blockedByViewer === true && !unblocked;
   const showFollow = unblocked || canFollow !== false;
@@ -101,14 +120,23 @@ export function SocialCountsBlock({
   return (
     <div className="flex flex-col">
       <FollowCounts
-        {...(postCount === undefined
-          ? {}
-          : {
+        {...(postsLocked
+          ? {
               posts: {
-                value: formatFollowCount(postCount),
-                label: t('counts.posts', { count: postCount }),
+                value: '',
+                label: t('counts.posts', { count: 0 }),
+                ariaLabel: t('counts.postsLocked'),
+                locked: true,
               },
-            })}
+            }
+          : postCount === undefined
+            ? {}
+            : {
+                posts: {
+                  value: formatFollowCount(postCount),
+                  label: t('counts.posts', { count: postCount }),
+                },
+              })}
         followers={{
           value: formatFollowCount(followerCount),
           label: t('counts.followers', { count: followerCount }),
@@ -150,6 +178,7 @@ export function SocialCountsBlock({
                 className="min-[360px]:flex-1"
                 initialFollowing={viewerFollows}
                 onChange={setFollowerCount}
+                onFollowed={onFollowed}
               />
               <MessageLink membershipId={membershipId} name={name} className="min-[360px]:flex-1" />
             </div>
@@ -162,6 +191,7 @@ export function SocialCountsBlock({
               className="md:mx-auto md:max-w-[400px]"
               initialFollowing={viewerFollows}
               onChange={setFollowerCount}
+              onFollowed={onFollowed}
             />
           ) : (
             <MessageLink

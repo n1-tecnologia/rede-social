@@ -392,3 +392,22 @@ describe('SocialProfileData - the posts cell (12.6, D-910)', () => {
     expect(element.props.fallback.props.postsCell).toBe(true);
   });
 });
+
+describe('SocialProfileData - the locked cell (12.6, D-902)', () => {
+  it('R1: a locked count answer reaches the cell as the lock, from the API and not from viewerFollows', async () => {
+    getSocialProfile.mockResolvedValue(profile({ viewerFollows: true }));
+    getAuthorCount.mockResolvedValue({ status: 'locked' });
+    const { container } = await renderData({ postsCount: true });
+    const cell = screen.getByRole('group', { name: 'Publicações, bloqueado. Siga para ver.' });
+    expect(/\d/.test(cell.textContent ?? '')).toBe(false);
+    expect(container.textContent).toContain('Seguidores');
+  });
+
+  it('R2: an open count answer is never locked even when the viewer follows nobody', async () => {
+    getSocialProfile.mockResolvedValue(profile({ viewerFollows: false }));
+    getAuthorCount.mockResolvedValue({ status: 'ok', count: 4 });
+    await renderData({ postsCount: true });
+    expect(screen.queryByRole('group')).toBeNull();
+    expect(screen.getByText('4')).toBeTruthy();
+  });
+});

@@ -150,3 +150,55 @@ describe('FollowCounts - the posts cell (12.6)', () => {
     expect([root2.children[1]?.outerHTML, root2.children[2]?.outerHTML]).toEqual(html1);
   });
 });
+
+/**
+ * 12.6 (D-902, UI-D-907, T-12.6-45): behind the lock the cell draws a lock glyph in the number's line
+ * box and the host's accessible name, and NO digit, no dash and no zero, with the three-cell layout kept.
+ */
+describe('FollowCounts - the locked posts cell (12.6)', () => {
+  const LOCKED = {
+    value: '99',
+    label: 'PostsLabel',
+    ariaLabel: 'LockedName',
+    locked: true,
+  };
+
+  it('X1: the locked cell shows the glyph and the name and no digit, even if the host passed a value', () => {
+    const { container } = render(
+      <FollowCounts posts={LOCKED} followers={FOLLOWERS} following={FOLLOWING} />,
+    );
+    const root = container.firstElementChild as HTMLElement;
+    expect(root.className).toContain('grid-cols-3');
+    expect(root.children).toHaveLength(3);
+    const cell = root.children[0] as HTMLElement;
+    expect(cell.getAttribute('role')).toBe('group');
+    expect(cell.getAttribute('aria-label')).toBe('LockedName');
+    expect(cell.textContent).toBe('PostsLabel');
+    expect(/\d/.test(cell.textContent ?? '')).toBe(false);
+    expect(cell.textContent).not.toContain('99');
+    expect(cell.textContent).not.toMatch(/[-–—]/);
+    const glyph = cell.querySelector('svg');
+    expect(glyph?.getAttribute('aria-hidden')).toBe('true');
+    expect(glyph?.getAttribute('class')).toContain('text-text-tertiary');
+    expect(glyph?.getAttribute('width')).toBe('16');
+    expect(glyph?.parentElement?.className).toContain('h-6');
+  });
+
+  it('X2: the locked cell is never interactive', () => {
+    render(<FollowCounts posts={{ ...LOCKED, href: '/x' }} followers={FOLLOWERS} />);
+    expect(screen.queryAllByRole('link')).toHaveLength(0);
+    expect(screen.queryAllByRole('button')).toHaveLength(0);
+  });
+
+  it('X3: the follower and following cells are byte-identical next to a locked cell', () => {
+    const without = render(<FollowCounts followers={FOLLOWERS} following={FOLLOWING} />);
+    const root1 = without.container.firstElementChild as HTMLElement;
+    const html1 = [root1.children[0]?.outerHTML, root1.children[1]?.outerHTML];
+    cleanup();
+    const locked = render(
+      <FollowCounts posts={LOCKED} followers={FOLLOWERS} following={FOLLOWING} />,
+    );
+    const root2 = locked.container.firstElementChild as HTMLElement;
+    expect([root2.children[1]?.outerHTML, root2.children[2]?.outerHTML]).toEqual(html1);
+  });
+});
