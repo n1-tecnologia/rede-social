@@ -4,17 +4,17 @@ current_phase: 11
 current_phase_name: Rede Social - Direct Messages, Member Blocking and Reports
 current_plan: 28
 status: human_needed
-stopped_at: Completed 12.6-11-PLAN.md
-last_updated: "2026-11-27T22:18:08.882Z"
-last_activity: 2026-11-25
-last_activity_desc: Phase 11.1 closed by developer closure (UAT 7/7 on his word, security 75/75, verification passed with acknowledged gaps); pointer back on Phase 11
-state_head: fe5f8adb41c8a27981461f1d684f422d5c04b42b
+stopped_at: "Phase 12.6 CLOSED 2026-11-27 by developer closure (UAT 7/7 on his word, nothing proven by an agent; verification passed with acknowledged gaps; code review WR-01 open; Playwright spec, whole pgTAP, pnpm verify not run; ledger P1..P34 and the release are his); pointer back on Phase 11, nothing pushed"
+last_updated: "2026-11-27T23:23:34.799Z"
+last_activity: 2026-11-27
+last_activity_desc: Phase 12.6 closed by developer closure; pointer moved back to Phase 11 by hand
+state_head: 0878c1f5da0cfff17e08b133fb9e773d40652eed
 progress:
   total_phases: 37
-  completed_phases: 0
+  completed_phases: 1
   total_plans: 550
   completed_plans: 522
-  percent: 0
+  percent: 3
 ---
 
 # Project State
@@ -32,16 +32,16 @@ Phase: 11 — Rede Social - Direct Messages, Member Blocking and Reports (28/28 
 Current Plan: 28
 Total Plans in Phase: 28
 Plan: 28 of 28
-Status: Waiting for the owner's closure word. Phase 11.1 is CLOSED (developer closure on his word; ledger P1..P34, the hosted release and the six accepted risks of 11.1-SECURITY.md are his)
-Last activity: 2026-11-25 — Phase 11.1 closed by developer closure; pointer moved back to Phase 11 by hand
+Status: Waiting for the owner's closure word on Phase 11. Phase 12.6 is CLOSED (developer closure on his word, 2026-11-27; ledger P1..P34, the release, WR-01 of its review and the provisional sketch 027 approval are his); Phase 11.1 is CLOSED too
+Last activity: 2026-11-27 — Phase 12.6 closed by developer closure; pointer moved back to Phase 11 by hand
 
-Progress: [███████████████████░] 160/162 plans ([░░░░░░░░░░] 0%)
+Progress: [███████████████████░] 160/162 plans ([░░░░░░░░░░] 3%)
 
 ## Performance Metrics
 
 **Velocity:**
 
-- Total plans completed: 182
+- Total plans completed: 193
 - Average duration: - min
 - Total execution time: 0.0 hours
 
@@ -63,6 +63,7 @@ Progress: [███████████████████░] 160/162
 | 12.1 | 19 | - | - |
 | 12.3 | 17 | - | - |
 | 11.1 | 20 | - | - |
+| 12.6 | 11 | - | - |
 
 **Recent Trend:**
 
@@ -1385,5 +1386,5 @@ Items acknowledged and deferred at milestone close, most recent first:
 ## Session Continuity
 
 Last session: 2026-11-27T22:18:08.507Z
-Stopped at: Completed 12.6-11-PLAN.md
+Stopped at: Phase 12.6 CLOSED 2026-11-27 by developer closure; pointer back on Phase 11
 Resume file: None
