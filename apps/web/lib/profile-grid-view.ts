@@ -3,7 +3,6 @@ import { mediaPosterUrl } from '@rede-social/contracts/media';
 import { KERNEL_PERMISSIONS } from '@rede-social/contracts/moderation';
 import type { FeedPost, PostMediaItem } from '@rede-social/module-feed/contracts';
 import { SOCIAL_PERMISSIONS } from '@rede-social/module-social/contracts';
-import type { getTranslations } from 'next-intl/server';
 
 /**
  * 12.6 (D-897, D-900, D-905..D-907, GRID-19..GRID-21): the pure half of the profile's publications
@@ -62,8 +61,12 @@ export function profileGridAsk(input: ProfileGridAskInput): boolean {
 
 /* ── The tile (D-905, D-906, D-907): pure functions over a `FeedPost` ────────────────────────────── */
 
-/** The translator of the `profile` namespace, as every `lib/*-view` file types it. */
-type Translator = Awaited<ReturnType<typeof getTranslations>>;
+/**
+ * The translator of the `profile` namespace. Structural on purpose: the first page is mapped on the
+ * server (`getTranslations`) and the pages the sentinel appends are mapped in the client component
+ * (`useTranslations`), and both translators satisfy this one shape.
+ */
+export type TileTranslator = (key: string, values?: Record<string, string>) => string;
 
 /**
  * The longest excerpt a tile's accessible name carries (A-UI-18), in GRAPHEMES. It is also what a text
@@ -185,7 +188,7 @@ export function tileKind(post: FeedPost): TileKindName {
  * gives. The wording is the catalog's (`grid.tile.*` of the `profile` namespace); the author's display name is interpolated WHOLE, so a screen reader hears one
  * name however long it is, and the name never carries a count, a date or a community.
  */
-export function tileName(post: FeedPost, kind: TileKindName, t: Translator): string {
+export function tileName(post: FeedPost, kind: TileKindName, t: TileTranslator): string {
   // The kind word is its own ICU select (`grid.tile.kind`), so the two sentences share one vocabulary.
   const values = { name: post.author.displayName, kind: t('grid.tile.kind', { kind }) };
   const excerpt = tileExcerpt(post.caption);
@@ -199,7 +202,7 @@ export function tileName(post: FeedPost, kind: TileKindName, t: Translator): str
  * asset id with its variant widths, the poster is the path `mediaPosterUrl` derives, and nothing here
  * is a URL the API sent, because the API never sends one.
  */
-export function gridTileView(post: FeedPost, t: Translator): ProfileGridTileView {
+export function gridTileView(post: FeedPost, t: TileTranslator): ProfileGridTileView {
   const kind = tileKind(post);
   const renderKind: TileRenderKind = kind === 'link' ? 'text' : kind;
   const image = kind === 'photo' || kind === 'carousel' ? firstImage(post) : undefined;

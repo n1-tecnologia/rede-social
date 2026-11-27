@@ -3,7 +3,6 @@ import { KERNEL_PERMISSIONS } from '@rede-social/contracts/moderation';
 import type { FeedPost, PostMediaItem } from '@rede-social/module-feed/contracts';
 import { SOCIAL_PERMISSIONS } from '@rede-social/module-social/contracts';
 import { createTranslator } from 'next-intl';
-import type { getTranslations } from 'next-intl/server';
 import { describe, expect, it } from 'vitest';
 import {
   gridTileView,
@@ -11,6 +10,7 @@ import {
   profileGridAsk,
   TILE_EXCERPT_MAX,
   type TileKindName,
+  type TileTranslator,
   tileExcerpt,
   tileKind,
   tileName,
@@ -151,9 +151,7 @@ describe('profileGridAsk (D-897, D-900)', () => {
  * tests run the REAL next-intl translator over the UI-SPEC copy declared inline, so the ICU select and
  * the interpolation are the library's own, not a hand-written fake.
  */
-type Translator = Awaited<ReturnType<typeof getTranslations>>;
-
-const t = createTranslator({
+const t: TileTranslator = createTranslator({
   locale: 'pt-BR',
   messages: {
     profile: {
@@ -167,7 +165,7 @@ const t = createTranslator({
     },
   },
   namespace: 'profile',
-} as never) as unknown as Translator;
+} as never);
 
 const POST_ID = '11111111-1111-4111-8111-111111111111';
 const AUTHOR_ID = '22222222-2222-4222-8222-222222222222';
