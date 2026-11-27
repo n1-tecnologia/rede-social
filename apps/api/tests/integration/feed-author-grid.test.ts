@@ -503,3 +503,124 @@ describe('author grid access', () => {
     );
   });
 });
+
+describe('author grid contract and isolation', () => {
+  const issueOf = async (res: Response) =>
+    ((await res.json()) as Envelope & { error: { details?: { issues?: unknown[] } } }).error.details
+      ?.issues?.[0];
+
+  it('1. GRID-02: authorId with communityId, media or scope is 400 author_conflict and reads no feed table', async () => {
+    for (const extra of [`&communityId=${UNKNOWN_UUID}`, '&media=video', '&scope=explorar']) {
+      const { res, calls } = await measured(() =>
+        grid(people.author.membershipId, people.follower.token, extra),
+      );
+      expect(res.status, extra).toBe(400);
+      const body = (await res.clone().json()) as Envelope;
+      expect(body.error.code, extra).toBe('VALIDATION_FAILED');
+      expect(await issueOf(res), extra).toEqual({ path: 'authorId', message: 'author_conflict' });
+      expect(calls, `${extra} reads no feed table`).toBe(0);
+    }
+  });
+
+  it('2. EP-002: an empty authorId is a 400, never "no filter"; the key absent is the ordinary feed', async () => {
+    const empty = await request('/v1/feed?authorId=', people.follower.token);
+    expect(empty.status).toBe(400);
+    expect(((await empty.json()) as Envelope).error.code).toBe('VALIDATION_FAILED');
+
+    const ordinary = await request('/v1/feed?limit=25', people.follower.token);
+    const page = await pageOf(ordinary, 'the ordinary feed');
+    // The ordinary feed never lists a member post, even for a follower: no filter was applied by accident.
+    for (const id of ids(page.items)) expect(id).not.toBe('');
+    const authorIds = page.items.map((item) => item.author.membershipId);
+    expect(authorIds).not.toContain(people.author.membershipId);
+    expect(page.items.map((item) => item.audience)).not.toContain('followers');
+  });
+
+  it('3. EP-003: whitespace, braces, a trailing newline and a non-ASCII digit are 400; an uppercase uuid is the SAME membership', async () => {
+    const id = people.author.membershipId;
+    const nonAscii = id.replace(/\d/, '١');
+    for (const bad of [` ${id}`, `${id} `, `${id}\n`, `{${id}}`, nonAscii, `${id}%00`]) {
+      const res = await request(
+        `/v1/feed?authorId=${encodeURIComponent(bad)}`,
+        people.follower.token,
+      );
+      expect(res.status, JSON.stringify(bad)).toBe(400);
+      expect(((await res.json()) as Envelope).error.code).toBe('VALIDATION_FAILED');
+    }
+    // Pinned to what the strict schema does: an uppercase uuid parses, and Postgres reads uuid case-insensitively, so it
+    // resolves to the SAME membership as its lowercase form (never another one).
+    const lower = await pageOf(await grid(id.toLowerCase(), people.follower.token), 'lowercase');
+    const upper = await pageOf(await grid(id.toUpperCase(), people.follower.token), 'uppercase');
+    expect(ids(upper.items)).toEqual(ids(lower.items));
+    expect(ids(upper.items).length).toBeGreaterThan(0);
+  });
+
+  it('4. GRID-16 (EP-046, EP-047): another tenant’s membership id is the bare 404 of an unknown uuid; its own tenant resolves it; the host mismatch is refused first', async () => {
+    const [demoTenant] = await adminSql<{ id: string }[]>`
+      select id::text as id from public.tenants where slug = 'rede-demo'`;
+    const [demo] = await adminSql<{ id: string; user_id: string }[]>`
+      select m.id::text as id, m.user_id::text as user_id from public.memberships m
+        join public.users u on u.id = m.user_id
+       where m.tenant_id = ${demoTenant?.id ?? ''}::uuid and u.email = 'member@rede-demo.local'`;
+    const demoMembershipId = demo?.id ?? '';
+    expect(demoMembershipId).not.toBe('');
+    await adminSql`
+      insert into public.feed_posts (tenant_id, author_user_id, caption, visibility)
+      values (${demoTenant?.id ?? ''}::uuid, ${demo?.user_id ?? ''}::uuid,
+              ${`${PREFIX}segredo da demo`}, 'followers')`;
+
+    const restoreDemo = await withSocialEnabled('demo');
+    try {
+      const seen: string[] = [];
+      const unknown = await grid(UNKNOWN_UUID, people.follower.token);
+      expect(unknown.status).toBe(404);
+      const unknownText = await bodyText(unknown);
+      seen.push(unknownText);
+
+      // The lab session asking the demo tenant's membership id on the lab host: a miss identical to the unknown uuid.
+      const foreign = await grid(demoMembershipId, people.follower.token);
+      expect(foreign.status).toBe(404);
+      const foreignText = await bodyText(foreign);
+      expect(foreignText).toBe(unknownText);
+      const envelope = JSON.parse(foreignText) as Envelope;
+      expect(envelope.error.code).toBe('NOT_FOUND');
+      expect(envelope.error.details).toBeUndefined();
+      seen.push(foreignText);
+
+      // Same for the moderator: no staff privilege crosses the tenant lane.
+      const foreignAsAdmin = await grid(demoMembershipId, tokens.labAdmin);
+      expect(foreignAsAdmin.status).toBe(404);
+      seen.push(await bodyText(foreignAsAdmin));
+
+      // Positive control: the SAME id on the demo host with the demo member's token resolves there.
+      const own = await grid(demoMembershipId, tokens.demoMember, '', HOSTS.demo);
+      const ownText = await own.clone().text();
+      const ownPage = await pageOf(own, 'demo member on the demo host');
+      expect(ownPage.items.length).toBeGreaterThan(0);
+      expect(ownText).toContain('segredo da demo');
+
+      // A lab session presented on the demo host is refused before anything is read.
+      const mismatch = await grid(demoMembershipId, people.follower.token, '', HOSTS.demo);
+      expect(mismatch.status).toBe(403);
+      const mismatchText = await mismatch.text();
+      expect(JSON.parse(mismatchText).error.code).toBe('TENANT_HOST_MISMATCH');
+      seen.push(mismatchText);
+
+      // And the other way round: the demo token on the lab host.
+      const crossHost = await grid(people.author.membershipId, tokens.demoMember);
+      expect(crossHost.status).toBe(403);
+      const crossText = await crossHost.text();
+      expect(JSON.parse(crossText).error.code).toBe('TENANT_HOST_MISMATCH');
+      seen.push(crossText);
+
+      // No refused answer carries the other tenant's caption or its tenant name.
+      for (const text of seen) {
+        expect(text).not.toContain('segredo da demo');
+        expect(text).not.toContain('rede-demo');
+        expect(text).not.toContain(demoMembershipId);
+      }
+    } finally {
+      await restoreDemo();
+    }
+  });
+});

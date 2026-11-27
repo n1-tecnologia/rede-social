@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   FEED_AUDIENCES,
   FEED_COMMUNITY_ISSUES,
+  FEED_GRID_PAGE_SIZE,
+  FEED_MAX_PAGE_SIZE,
   FEED_MEDIA_ISSUES,
   FEED_MEMBER_ISSUES,
   feedPageSchema,
@@ -226,5 +228,59 @@ describe('postCommunitySchema.actions compatibility, previous and new release (1
       postCommunitySchema.safeParse({ ...previous, actions: { ...next.actions, post: true } })
         .success,
     ).toBe(false);
+  });
+});
+
+/**
+ * 12.6 (GRID-02, D-898, D-909): `authorId` is ONE more optional key on the strict feed query, a FILTER and never an
+ * authorisation. It is a strict uuid, so an empty value, surrounding whitespace, a trailing newline, a braced uuid and
+ * a non-ASCII digit are refusals (nothing from the query string reaches SQL before this parse), and a query that
+ * carries only the old keys parses exactly as before (the ordinary feed is byte-identical).
+ */
+describe('feedQuerySchema.authorId (GRID-02)', () => {
+  it('1. a uuid parses and keeps its value', () => {
+    const parsed = feedQuerySchema.safeParse({ authorId: UUID });
+    expect(parsed.success).toBe(true);
+    expect(parsed.success && parsed.data.authorId).toBe(UUID);
+  });
+
+  it('2. an empty value is a refusal, never read as "no filter" (EP-002)', () => {
+    expect(feedQuerySchema.safeParse({ authorId: '' }).success).toBe(false);
+  });
+
+  it('3. whitespace, a trailing newline, braces and a non-ASCII digit are refusals (EP-003)', () => {
+    expect(feedQuerySchema.safeParse({ authorId: ` ${UUID}` }).success).toBe(false);
+    expect(feedQuerySchema.safeParse({ authorId: `${UUID} ` }).success).toBe(false);
+    expect(feedQuerySchema.safeParse({ authorId: `${UUID}\n` }).success).toBe(false);
+    expect(feedQuerySchema.safeParse({ authorId: `{${UUID}}` }).success).toBe(false);
+    // An Arabic-Indic digit in place of an ASCII one: a unicode digit is never a hex digit here.
+    expect(
+      feedQuerySchema.safeParse({ authorId: UUID.replace('1111-', '\u0661111-') }).success,
+    ).toBe(false);
+  });
+
+  it('4. an uppercase uuid parses to the same value Postgres will resolve (case-insensitive uuid)', () => {
+    const upper = UUID.replace('4111', '4AAA').toUpperCase();
+    const parsed = feedQuerySchema.safeParse({ authorId: upper });
+    expect(parsed.success).toBe(true);
+    expect(parsed.success && parsed.data.authorId?.toLowerCase()).toBe(upper.toLowerCase());
+  });
+
+  it('5. the object stays strict: an unknown key still fails', () => {
+    expect(feedQuerySchema.safeParse({ authorId: UUID, author: 'x' }).success).toBe(false);
+  });
+
+  it('6. a query with only the old keys parses unchanged: no authorId key appears', () => {
+    const parsed = feedQuerySchema.safeParse({ limit: '10', media: 'video' });
+    expect(parsed.success).toBe(true);
+    expect(parsed.success && 'authorId' in parsed.data).toBe(false);
+    expect(parsed.success && parsed.data.limit).toBe(10);
+  });
+
+  it('7. FEED_GRID_PAGE_SIZE is 24: rows of three close, and it is under the feed maximum (D-909)', () => {
+    expect(FEED_GRID_PAGE_SIZE).toBe(24);
+    expect(FEED_GRID_PAGE_SIZE % 3).toBe(0);
+    expect(FEED_GRID_PAGE_SIZE).toBeLessThan(FEED_MAX_PAGE_SIZE);
+    expect(feedQuerySchema.safeParse({ limit: String(FEED_GRID_PAGE_SIZE) }).success).toBe(true);
   });
 });
