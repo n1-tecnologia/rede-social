@@ -1,4 +1,5 @@
 import { sqlClient } from '@rede-social/core/db';
+import { rootLogger } from '@rede-social/core/server/logging';
 import { moduleFlags } from '@rede-social/core/server/modules/flags-cache';
 import {
   type FeedPage,
@@ -6,7 +7,7 @@ import {
   feedAuthorCountSchema,
   feedPageSchema,
 } from '@rede-social/module-feed/contracts';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   adminSql,
   api,
@@ -1461,5 +1462,555 @@ describe('author grid count tracer', () => {
     const walked = await walk(author.membershipId, author.token, 24);
     expect(walked).toHaveLength(3);
     expect(count).toBe(walked.length);
+  });
+});
+
+/** Everything the API process writes through the root logger's destination while `run` executes (the account-deletion way). */
+async function captureLogs(run: () => Promise<void>): Promise<string[]> {
+  const streamKey = Object.getOwnPropertySymbols(rootLogger).find(
+    (symbol) => symbol.description === 'pino.stream',
+  );
+  if (!streamKey) throw new Error('pino stream symbol not found');
+  const stream = (rootLogger as unknown as Record<symbol, { write: (chunk: string) => unknown }>)[
+    streamKey
+  ];
+  if (!stream) throw new Error('pino stream not found');
+  const lines: string[] = [];
+  const original = stream.write.bind(stream);
+  const spy = vi.spyOn(stream, 'write').mockImplementation((chunk: string) => {
+    lines.push(String(chunk));
+    return original(chunk);
+  });
+  try {
+    await run();
+  } finally {
+    spy.mockRestore();
+  }
+  return lines;
+}
+
+/** A refused answer's headers, without the two that differ per request. */
+const headersOf = (res: Response): string =>
+  JSON.stringify(
+    [...res.headers.entries()]
+      .filter(([name]) => name !== 'x-request-id' && name !== 'date')
+      .sort(),
+  );
+
+describe('author grid count', () => {
+  beforeAll(async () => {
+    // cfan follows the authors the equality cases read as a plain follower; cbuy follows the mixed author.
+    for (const author of [
+      people.cnt,
+      people.csz,
+      people.cmix,
+      people.czero,
+      people.cone,
+      people.cmany,
+    ]) {
+      expect((await follow(people.cfan, author)).status).toBe(200);
+    }
+    expect((await follow(people.cbuy, people.cmix)).status).toBe(200);
+    await textPost(people.cone.userId, `${PREFIX}cone único`, hoursAgo(2));
+    for (let i = 0; i < 5; i += 1) {
+      await textPost(people.cmany.userId, `${PREFIX}cmany ${i}`, hoursAgo(10 + i));
+    }
+  });
+
+  it('1. EP-043, GRID-16: an unknown id and another tenant’s id are the SAME bare 404 on the count route and on the list; the host mismatch is refused first', async () => {
+    const [demoTenant] = await adminSql<{ id: string }[]>`
+      select id::text as id from public.tenants where slug = 'rede-demo'`;
+    const [demo] = await adminSql<{ id: string; user_id: string }[]>`
+      select m.id::text as id, m.user_id::text as user_id from public.memberships m
+        join public.users u on u.id = m.user_id
+       where m.tenant_id = ${demoTenant?.id ?? ''}::uuid and u.email = 'member@rede-demo.local'`;
+    const demoMembershipId = demo?.id ?? '';
+    expect(demoMembershipId).not.toBe('');
+    await adminSql`
+      insert into public.feed_posts (tenant_id, author_user_id, caption, visibility)
+      values (${demoTenant?.id ?? ''}::uuid, ${demo?.user_id ?? ''}::uuid,
+              ${`${PREFIX}contagem da demo`}, 'followers')`;
+
+    const restoreDemo = await withSocialEnabled('demo');
+    try {
+      const listUnknown = await bodyText(await grid(UNKNOWN_UUID, people.cfan.token));
+      const unknown = await countRoute(UNKNOWN_UUID, people.cfan.token);
+      expect(unknown.status).toBe(404);
+      const unknownText = await bodyText(unknown);
+      expect(unknownText).toBe(listUnknown);
+      const envelope = JSON.parse(unknownText) as Envelope;
+      expect(envelope.error.code).toBe('NOT_FOUND');
+      expect(envelope.error.details).toBeUndefined();
+
+      // The lab session asking the demo tenant's membership id on the lab host: a miss byte-identical to the unknown uuid.
+      const foreign = await countRoute(demoMembershipId, people.cfan.token);
+      expect(foreign.status).toBe(404);
+      expect(await bodyText(foreign)).toBe(unknownText);
+      const foreignAdmin = await countRoute(demoMembershipId, tokens.labAdmin);
+      expect(foreignAdmin.status).toBe(404);
+      expect(await bodyText(foreignAdmin)).toBe(unknownText);
+
+      // Positive control: the SAME id on the demo host with the demo member's token resolves there and counts only there.
+      const ownCount = await countOf(
+        await countRoute(demoMembershipId, tokens.demoMember, '', HOSTS.demo),
+        'demo member, demo host',
+      );
+      expect(ownCount).toBeGreaterThan(0);
+
+      // A lab session on the demo host, and the demo token on the lab host: refused before anything is read.
+      const mismatch = await countRoute(demoMembershipId, people.cfan.token, '', HOSTS.demo);
+      expect(mismatch.status).toBe(403);
+      const mismatchText = await mismatch.text();
+      expect(JSON.parse(mismatchText).error.code).toBe('TENANT_HOST_MISMATCH');
+      const cross = await countRoute(people.cnt.membershipId, tokens.demoMember);
+      expect(cross.status).toBe(403);
+      const crossText = await cross.text();
+      expect(JSON.parse(crossText).error.code).toBe('TENANT_HOST_MISMATCH');
+      for (const text of [unknownText, mismatchText, crossText]) {
+        expect(text).not.toContain('contagem da demo');
+        expect(text).not.toContain('rede-demo');
+        expect(text).not.toContain(demoMembershipId);
+      }
+    } finally {
+      await restoreDemo();
+    }
+  });
+
+  it('2. EP-044, GRID-10: a staff target is the bare 404 of an unknown uuid, even for the moderator; the admin’s own count equals the admin’s own walk', async () => {
+    const unknownText = await bodyText(await countRoute(UNKNOWN_UUID, people.cstr.token));
+    for (const [membershipId, token, label] of [
+      [staff.adminMembershipId, people.cstr.token, 'a member asks the admin'],
+      [staff.supportMembershipId, people.cstr.token, 'a member asks the support'],
+      [staff.supportMembershipId, tokens.labAdmin, 'the moderator asks the support'],
+    ] as const) {
+      const res = await countRoute(membershipId, token);
+      expect(res.status, label).toBe(404);
+      expect(await bodyText(res), label).toBe(unknownText);
+    }
+    // The admin's own count is the organization posts only, and equals the tiles of their own grid.
+    const own = await countOf(
+      await countRoute(staff.adminMembershipId, tokens.labAdmin),
+      'admin own',
+    );
+    const walked = await walk(staff.adminMembershipId, tokens.labAdmin, 24);
+    expect(own).toBeGreaterThan(0);
+    expect(own).toBe(walked.length);
+  });
+
+  it('3. EP-044, D-900: social off is 404 MODULE_DISABLED for a member target in the ROLE-06 order (support included), the admin count stays open; feed off is the module 404', async () => {
+    const codeOf = async (res: Response) => ((await res.json()) as Envelope).error.code;
+    const restore = await setLabModule('social', false);
+    try {
+      for (const [token, label] of [
+        [people.cnt.token, 'the author themself'],
+        [people.cfan.token, 'a follower'],
+        [tokens.labAdmin, 'the moderator'],
+        [tokens.labSupport, 'a support session (404 before 403)'],
+      ] as const) {
+        const res = await countRoute(people.cnt.membershipId, token);
+        expect(res.status, label).toBe(404);
+        expect(await codeOf(res), label).toBe('MODULE_DISABLED');
+      }
+      const adminOwn = await countOf(
+        await countRoute(staff.adminMembershipId, tokens.labAdmin),
+        'admin own, social off',
+      );
+      expect(adminOwn).toBe((await walk(staff.adminMembershipId, tokens.labAdmin, 24)).length);
+    } finally {
+      await restore();
+    }
+    const restoreFeed = await setLabModule('feed', false);
+    try {
+      for (const [membershipId, token] of [
+        [people.cnt.membershipId, people.cnt.token],
+        [people.cnt.membershipId, people.cfan.token],
+        [staff.adminMembershipId, tokens.labAdmin],
+      ] as const) {
+        const res = await countRoute(membershipId, token);
+        expect(res.status).toBe(404);
+        expect(await codeOf(res)).toBe('MODULE_DISABLED');
+      }
+    } finally {
+      await restoreFeed();
+    }
+    // Back on: the same member answer is a number again.
+    expect(
+      await countOf(await countRoute(people.cnt.membershipId, people.cfan.token), 'back on'),
+    ).toBe(2);
+  });
+
+  it('4. GRID-15: a real support session asking a MEMBER gets the bare 403 the list gives (it cannot follow), not the lock', async () => {
+    const res = await countRoute(people.cnt.membershipId, tokens.labSupport);
+    expect(res.status).toBe(403);
+    const text = await bodyText(res);
+    const envelope = JSON.parse(text) as Envelope;
+    expect(envelope.error.code).toBe('FORBIDDEN');
+    expect(envelope.error.details).toBeUndefined();
+    expect(text).toBe(await bodyText(await grid(people.cnt.membershipId, tokens.labSupport)));
+  });
+
+  it('5. EP-041, T-12.6-29: the lock for a stranger, a blocker and a blocked member is the byte-identical 403 for an author with zero, one and many posts, equal to the list’s, with no number anywhere', async () => {
+    const lockOfCount = async (membershipId: string, token: string, label: string) => {
+      const res = await countRoute(membershipId, token);
+      const headers = headersOf(res);
+      const text = await bodyText(res.clone());
+      await lockOf(res, label);
+      return { text, headers };
+    };
+    const zero = await lockOfCount(people.czero.membershipId, people.cstr.token, 'zero posts');
+    const one = await lockOfCount(people.cone.membershipId, people.cstr.token, 'one post');
+    const many = await lockOfCount(people.cmany.membershipId, people.cstr.token, 'many posts');
+    expect(one.text).toBe(zero.text);
+    expect(many.text).toBe(zero.text);
+    expect(one.headers).toBe(zero.headers);
+    expect(many.headers).toBe(zero.headers);
+    expect(JSON.parse(zero.text).error.details).toEqual({ access: 'follow_required' });
+    // No digit that could be a count in the refused body, and no `count` key or word.
+    expect(zero.text).not.toMatch(/\d/);
+    expect(zero.text).not.toContain('count');
+    expect(zero.headers.toLowerCase()).not.toContain('count');
+    // The list's lock for the same stranger and author is the same bytes.
+    expect(zero.text).toBe(
+      await bodyText(await grid(people.cmany.membershipId, people.cstr.token)),
+    );
+
+    // A block between the pair gives the same body for the blocker and for the blocked member.
+    expect((await follow(people.cstr, people.cmany)).status).toBe(200);
+    expect((await follow(people.cmany, people.cstr)).status).toBe(200);
+    const block = await request('/v1/blocks', people.cmany.token, {
+      method: 'POST',
+      body: JSON.stringify({ userId: people.cstr.userId }),
+    });
+    expect(block.status).toBeLessThan(300);
+    try {
+      const fromBlocked = await lockOfCount(
+        people.cmany.membershipId,
+        people.cstr.token,
+        'the blocked member',
+      );
+      const fromBlocker = await lockOfCount(
+        people.cstr.membershipId,
+        people.cmany.token,
+        'the blocker',
+      );
+      expect(fromBlocked.text).toBe(zero.text);
+      expect(fromBlocker.text).toBe(zero.text);
+      expect(fromBlocker.text.toLowerCase()).not.toContain('block');
+    } finally {
+      const unblock = await request(`/v1/blocks/${people.cstr.userId}`, people.cmany.token, {
+        method: 'DELETE',
+      });
+      expect(unblock.status).toBeLessThan(300);
+    }
+  });
+
+  it('6. GRID-04, T-12.6-29: a refused count costs ZERO feed statements (lock, miss, staff target, bare 403), beside a positive control; a query key reads nothing', async () => {
+    for (const [membershipId, token, status, label] of [
+      [people.cmany.membershipId, people.cstr.token, 403, 'the lock'],
+      [UNKNOWN_UUID, people.cstr.token, 404, 'a miss'],
+      [staff.adminMembershipId, people.cstr.token, 404, 'a staff target'],
+      [people.cmany.membershipId, tokens.labSupport, 403, 'the bare 403'],
+    ] as const) {
+      const refused = await measured(() => countRoute(membershipId, token));
+      expect(refused.res.status, label).toBe(status);
+      expect(refused.calls, label).toBe(0);
+      await refused.res.text();
+    }
+    for (const extra of ['?cursor=x', '?limit=3', `?authorId=${UNKNOWN_UUID}`, '?x=1']) {
+      const { res, calls } = await measured(() =>
+        countRoute(people.cmany.membershipId, people.cfan.token, extra),
+      );
+      expect(res.status, extra).toBe(400);
+      expect(((await res.json()) as Envelope).error.code, extra).toBe('VALIDATION_FAILED');
+      expect(calls, `${extra} reads no feed table`).toBe(0);
+    }
+    for (const bad of [' ', '%20', 'não-é-uuid', `${people.cmany.membershipId}%0A`]) {
+      const res = await request(`/v1/feed/authors/${bad}/count`, people.cfan.token);
+      expect(res.status, JSON.stringify(bad)).toBe(400);
+      await res.text();
+    }
+    // Positive control: an OPEN count measures above zero, so the zeros above are not vacuous.
+    const open = await measured(() => countRoute(people.cmany.membershipId, people.cfan.token));
+    expect(open.res.status).toBe(200);
+    expect(open.calls).toBeGreaterThan(0);
+    expect(feedAuthorCountSchema.parse(await open.res.json()).count).toBe(5);
+  });
+
+  it('7. EP-042, EP-045: follow gives the number, unfollow the lock again with no cached count between, and the log lines carry ids and booleans only', async () => {
+    await lockOf(await countRoute(people.cone.membershipId, people.cstr.token), 'before following');
+    expect((await follow(people.cstr, people.cone)).status).toBe(200);
+    const lines = await captureLogs(async () => {
+      expect(
+        await countOf(await countRoute(people.cone.membershipId, people.cstr.token), 'followed'),
+      ).toBe(1);
+    });
+    // A live count: a post written now is in the VERY NEXT read.
+    await textPost(people.cone.userId, `${PREFIX}cone segundo`, hoursAgo(1));
+    expect(
+      await countOf(await countRoute(people.cone.membershipId, people.cstr.token), 'a second post'),
+    ).toBe(2);
+    expect((await unfollow(people.cstr, people.cone)).status).toBe(200);
+    await lockOf(await countRoute(people.cone.membershipId, people.cstr.token), 'after unfollow');
+
+    // EP-045: the line the count writes names ids and booleans, never the number.
+    const events = lines.filter((line) => line.includes('feed.author_count'));
+    expect(events.length, 'the open count wrote its line').toBeGreaterThan(0);
+    for (const line of events) {
+      const parsed = JSON.parse(line) as Record<string, unknown>;
+      expect(Object.keys(parsed)).not.toContain('count');
+      expect(Object.keys(parsed)).not.toContain('n');
+      expect(typeof parsed.self).toBe('boolean');
+      expect(typeof parsed.canModerate).toBe('boolean');
+    }
+    for (const line of lines) expect(line).not.toMatch(/"(count|total|n)":\d/);
+    // The refused reads write no `feed.author_count` line at all.
+    const refusedLines = await captureLogs(async () => {
+      await (await countRoute(people.cone.membershipId, people.cstr.token)).text();
+    });
+    expect(refusedLines.filter((line) => line.includes('feed.author_count'))).toEqual([]);
+  });
+});
+
+describe('author grid count equals tiles walked', () => {
+  /** `n` live followers-audience posts of `authorUserId`, one second apart, returned newest first. */
+  const addPosts = async (authorUserId: string, n: number, tag: string, audience = 'followers') => {
+    await adminSql`
+      insert into public.feed_posts (tenant_id, author_user_id, caption, visibility, created_at)
+      select ${labTenantId}::uuid, ${authorUserId}::uuid, ${`${PREFIX}${tag} `} || g, ${audience},
+             now() - (g * interval '1 second') - interval '90 minutes'
+        from generate_series(1, ${n}::int) g`;
+  };
+
+  /** The count and the full walk of one grid for one viewer: the two numbers a profile shows and a grid scrolls to. */
+  const both = async (membershipId: string, token: string, label: string) => {
+    const count = await countOf(await countRoute(membershipId, token), `${label}: count`);
+    const walked = await walk(membershipId, token, 24);
+    expect(new Set(walked).size, `${label}: no repeat`).toBe(walked.length);
+    return { count, walked };
+  };
+
+  it('1. EP-036, EP-038, EP-037: at 0, 1, 24 and 25 visible posts the count equals the walk for the author (with a processing video), a follower, the moderator and a support session reading its own', async () => {
+    const [support] = await adminSql<{ user_id: string }[]>`
+      select user_id::text as user_id from public.memberships where id = ${staff.supportMembershipId}::uuid`;
+    const supportUserId = support?.user_id ?? '';
+    const base = await both(staff.supportMembershipId, tokens.labSupport, 'support baseline');
+    // The author carries one PROCESSING video the whole time: only the author's own count includes it.
+    const processing = await videoPost({
+      authorUserId: people.csz.userId,
+      caption: `${PREFIX}csz vídeo processando`,
+      status: 'processing',
+      createdAt: hoursAgo(1),
+    });
+
+    let size = 0;
+    for (const target of [0, 1, 24, 25]) {
+      const add = target - size;
+      if (add > 0) {
+        await addPosts(people.csz.userId, add, `csz ${target}`);
+        await addPosts(supportUserId, add, `suporte ${target}`, 'tenant');
+      }
+      size = target;
+      const asAuthor = await both(people.csz.membershipId, people.csz.token, `author @${size}`);
+      const asFollower = await both(
+        people.csz.membershipId,
+        people.cfan.token,
+        `follower @${size}`,
+      );
+      const asModerator = await both(
+        people.csz.membershipId,
+        tokens.labAdmin,
+        `moderator @${size}`,
+      );
+      const asSupport = await both(
+        staff.supportMembershipId,
+        tokens.labSupport,
+        `support @${size}`,
+      );
+
+      expect(asFollower.count, `follower @${size}`).toBe(size);
+      expect(asModerator.count, `moderator @${size}`).toBe(size);
+      expect(asAuthor.count, `author @${size}`).toBe(size + 1);
+      expect(asSupport.count, `support @${size}`).toBe(base.count + size);
+      // The author's grid and the follower's differ by exactly the processing video.
+      expect(asAuthor.walked.filter((id) => !asFollower.walked.includes(id))).toEqual([
+        processing.postId,
+      ]);
+      expect(asFollower.walked.length).toBe(asFollower.count);
+      expect(asModerator.walked.length).toBe(asModerator.count);
+      expect(asSupport.walked.length).toBe(asSupport.count);
+    }
+    // EP-038: an open viewer with no visible post reads { count: 0 }, never a 404.
+    const empty = await countRoute(people.czero.membershipId, people.cfan.token);
+    expect(empty.status).toBe(200);
+    expect(await empty.json()).toEqual({ count: 0 });
+    // The envelope carries the one key.
+    const res = await countRoute(people.csz.membershipId, people.cfan.token);
+    expect(Object.keys((await res.json()) as object)).toEqual(['count']);
+  });
+
+  it('2. T-12.6-30, D-901: with a locked community, a processing video, a soft-deleted video and communities off in play, the count equals the walk for every viewer kind', async () => {
+    const restoreStore = await withStoreEnabled('lab');
+    const restoreCommunities = await withCommunitiesEnabled('lab');
+    try {
+      const org = await request('/v1/communities', tokens.labAdmin, {
+        method: 'POST',
+        body: JSON.stringify({ name: `${PREFIX}org da contagem` }),
+      });
+      expect(org.status, 'organization community').toBe(201);
+      const orgId = ((await org.json()) as { id: string }).id;
+      const product = await request('/v1/store/products', tokens.labAdmin, {
+        method: 'POST',
+        body: JSON.stringify({
+          name: `${PREFIX}produto da contagem`,
+          priceCents: 1490,
+          communityIds: [orgId],
+        }),
+      });
+      expect(product.status, 'product').toBe(201);
+      const productId = ((await product.json()) as { id: string }).id;
+      const purchase = await request(
+        `/v1/store/products/${productId}/purchase`,
+        people.cbuy.token,
+        {
+          method: 'POST',
+          body: JSON.stringify({ expectedAmountCents: 1490 }),
+        },
+      );
+      expect(purchase.status, 'purchase').toBe(200);
+      const member = await request('/v1/communities', people.cmix.token, {
+        method: 'POST',
+        body: JSON.stringify({ name: `${PREFIX}comunidade da contagem` }),
+      });
+      expect(member.status, 'member community').toBe(201);
+      const memberCommunityId = ((await member.json()) as { id: string }).id;
+
+      const inCommunity = async (communityId: string, caption: string, audience: string) => {
+        const [row] = await adminSql<{ id: string }[]>`
+          insert into public.feed_posts
+            (tenant_id, author_user_id, caption, visibility, community_id, created_at)
+          values (${labTenantId}::uuid, ${people.cmix.userId}::uuid, ${caption}, ${audience},
+                  ${communityId}::uuid, now() - interval '30 minutes')
+          returning id::text as id`;
+        return row?.id ?? '';
+      };
+      const author = people.cmix.userId;
+      const plain = await textPost(author, `${PREFIX}cmix texto`, hoursAgo(6));
+      const ready = (
+        await videoPost({
+          authorUserId: author,
+          caption: `${PREFIX}cmix vídeo pronto`,
+          status: 'ready',
+          createdAt: hoursAgo(5),
+        })
+      ).postId;
+      const processing = (
+        await videoPost({
+          authorUserId: author,
+          caption: `${PREFIX}cmix vídeo processando`,
+          status: 'processing',
+          createdAt: hoursAgo(4),
+        })
+      ).postId;
+      const deleted = (
+        await videoPost({
+          authorUserId: author,
+          caption: `${PREFIX}cmix vídeo apagado`,
+          status: 'ready',
+          createdAt: hoursAgo(3),
+          deletedAsset: true,
+        })
+      ).postId;
+      const sample = await inCommunity(orgId, `${PREFIX}cmix na org, amostra`, 'tenant');
+      const inOrg = await inCommunity(orgId, `${PREFIX}cmix na org`, 'community');
+      const inMember = await inCommunity(
+        memberCommunityId,
+        `${PREFIX}cmix na comunidade`,
+        'community',
+      );
+
+      const kinds = [
+        { name: 'follower, locked', token: people.cfan.token },
+        { name: 'follower, entitled', token: people.cbuy.token },
+        { name: 'author, locked', token: people.cmix.token },
+        { name: 'moderator', token: tokens.labAdmin },
+      ];
+      const expectOn: Record<string, string[]> = {
+        'follower, locked': [plain, ready, inMember],
+        'follower, entitled': [plain, ready, sample, inOrg, inMember],
+        'author, locked': [plain, ready, processing, deleted, inMember],
+        moderator: [plain, ready, sample, inOrg, inMember],
+      };
+      for (const kind of kinds) {
+        const { count, walked } = await both(people.cmix.membershipId, kind.token, kind.name);
+        expect([...walked].sort(), kind.name).toEqual([...(expectOn[kind.name] ?? [])].sort());
+        expect(count, kind.name).toBe(walked.length);
+      }
+
+      // communities OFF: every community post goes, the plain ones stay; the count follows the walk.
+      const restoreOff = await setLabModule('communities', false);
+      try {
+        const expectOff: Record<string, string[]> = {
+          'follower, locked': [plain, ready],
+          'follower, entitled': [plain, ready],
+          'author, locked': [plain, ready, processing, deleted],
+          moderator: [plain, ready],
+        };
+        for (const kind of kinds) {
+          const { count, walked } = await both(
+            people.cmix.membershipId,
+            kind.token,
+            `${kind.name} off`,
+          );
+          expect([...walked].sort(), `${kind.name} off`).toEqual(
+            [...(expectOff[kind.name] ?? [])].sort(),
+          );
+          expect(count, `${kind.name} off`).toBe(walked.length);
+        }
+      } finally {
+        await restoreOff();
+      }
+    } finally {
+      await restoreCommunities();
+      await restoreStore();
+    }
+  });
+
+  it('3. EP-040: an author with 3 visible posts among thousands of other rows counts exactly 3, and a count past 10 000 is the exact integer', async () => {
+    const mine = await adminSql<{ n: number }[]>`
+      select count(*)::int as n from public.feed_posts
+       where author_user_id = ${people.cnt.userId}::uuid and deleted_at is null`;
+    expect(mine[0]?.n).toBe(3);
+    await adminSql`
+      insert into public.feed_posts (tenant_id, author_user_id, caption, visibility, created_at)
+      select ${labTenantId}::uuid, ${people.cvol.userId}::uuid, ${`${PREFIX}vol `} || g, 'followers',
+             now() - (g * interval '1 second') - interval '3 hours'
+        from generate_series(1, 10005) g`;
+    // The author reads their own: three posts of theirs, among 10 005 other rows, count exactly three for the author...
+    expect(await countOf(await countRoute(people.cnt.membershipId, people.cnt.token), 'cnt')).toBe(
+      3,
+    );
+    // ...two for a follower (the processing video is the author's alone)...
+    expect(
+      await countOf(await countRoute(people.cnt.membershipId, people.cfan.token), 'cfan'),
+    ).toBe(2);
+    // ...and the volume author's own count is the exact integer past ten thousand, the owner's count(*) and not a statistic.
+    const volume = await countOf(
+      await countRoute(people.cvol.membershipId, people.cvol.token),
+      'cvol',
+    );
+    const [truth] = await adminSql<{ n: number }[]>`
+      select count(*)::int as n from public.feed_posts
+       where author_user_id = ${people.cvol.userId}::uuid and deleted_at is null`;
+    expect(volume).toBe(10_005);
+    expect(volume).toBe(truth?.n);
+    expect(Number.isInteger(volume)).toBe(true);
+    // The first page of that grid still answers: the count adds no key to it.
+    const first = await pageOf(
+      await grid(people.cvol.membershipId, people.cvol.token, '&limit=24'),
+      'cvol grid',
+    );
+    expect(first.items).toHaveLength(24);
+    expect(Object.keys(first).sort()).toEqual(['items', 'nextCursor']);
+    await adminSql`delete from public.feed_posts where author_user_id = ${people.cvol.userId}::uuid`;
   });
 });
