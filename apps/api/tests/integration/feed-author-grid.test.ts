@@ -10,7 +10,9 @@ import {
   removeIdentitiesByPrefix,
   SEED_PASSWORD,
   signInAs,
+  withCommunitiesEnabled,
   withSocialEnabled,
+  withStoreEnabled,
 } from './setup';
 
 /**
@@ -46,7 +48,8 @@ const people: Record<
   | 'blk'
   | 'blkfan'
   | 'pager'
-  | 'pfan',
+  | 'pfan'
+  | 'stat',
   Person
 > = {
   author: blank('author'),
@@ -65,6 +68,7 @@ const people: Record<
   blkfan: blank('blkfan'),
   pager: blank('pager'),
   pfan: blank('pfan'),
+  stat: blank('stat'),
 };
 const tokens = { labAdmin: '', labSupport: '', demoMember: '' };
 const staff = { adminUserId: '', adminMembershipId: '', supportMembershipId: '' };
@@ -778,5 +782,467 @@ describe('author grid exclusions tracer', () => {
     const own = asAuthor.items.find((item) => item.id === fx.processing);
     expect(own?.mediaKind).toBe('video');
     expect(own?.media[0]?.status).toBe('processing');
+  });
+});
+
+/** Every id of an author's grid, walked page by page at `limit` until the cursor runs out. */
+async function walk(membershipId: string, token: string, limit = 2): Promise<string[]> {
+  const all: string[] = [];
+  let cursor: string | null = null;
+  for (let guard = 0; guard < 60; guard += 1) {
+    const extra: string = `&limit=${limit}${cursor === null ? '' : `&cursor=${encodeURIComponent(cursor)}`}`;
+    const page: FeedPage = await pageOf(await grid(membershipId, token, extra), 'walk');
+    all.push(...ids(page.items));
+    cursor = page.nextCursor;
+    if (cursor === null) return all;
+  }
+  throw new Error('the walk did not end: the cursor never ran out');
+}
+
+/** `GET /v1/feed/posts/{id}` as `token`: the post page, the rule every tile must satisfy for the SAME viewer. */
+const postPage = (postId: string, token: string) => request(`/v1/feed/posts/${postId}`, token);
+
+describe('author grid exclusions', () => {
+  const fx = {
+    orgA: '',
+    orgB: '',
+    productA: '',
+    productB: '',
+    member: '',
+    outside: '',
+    c1: '',
+    c2: '',
+    d1: '',
+    m1: '',
+    xOnly: '',
+    supportOrg: '',
+  };
+  let restoreStore: () => Promise<void> = async () => {};
+  let restoreCommunities: () => Promise<void> = async () => {};
+  let supportUserId = '';
+
+  const communityPost = async (
+    authorUserId: string,
+    communityId: string,
+    caption: string,
+    createdAt: string,
+    visibility: 'community' | 'tenant' = 'community',
+  ): Promise<string> => {
+    const [row] = await adminSql<{ id: string }[]>`
+      insert into public.feed_posts
+        (tenant_id, author_user_id, caption, visibility, community_id, created_at)
+      values (${labTenantId}::uuid, ${authorUserId}::uuid, ${caption}, ${visibility},
+              ${communityId}::uuid, ${createdAt}::timestamptz)
+      returning id::text as id`;
+    return row?.id ?? '';
+  };
+
+  const gridIds = async (membershipId: string, token: string, label: string): Promise<string[]> =>
+    ids((await pageOf(await grid(membershipId, token, '&limit=25'), label)).items);
+
+  const entitle = async (who: Person): Promise<void> => {
+    const res = await request(`/v1/store/products/${fx.productA}/purchase`, who.token, {
+      method: 'POST',
+      body: JSON.stringify({ expectedAmountCents: 1990 }),
+    });
+    expect(res.status, `purchase -> ${await res.clone().text()}`).toBe(200);
+  };
+  const setEntitlement = (who: Person, status: 'active' | 'revoked') =>
+    adminSql`
+      update public.store_entitlements set status = ${status}
+       where product_id = ${fx.productA}::uuid and user_id = ${who.userId}::uuid`;
+
+  beforeAll(async () => {
+    restoreStore = await withStoreEnabled('lab');
+    restoreCommunities = await withCommunitiesEnabled('lab');
+    await videoFixture();
+    const [support] = await adminSql<{ user_id: string }[]>`
+      select user_id::text as user_id from public.memberships where id = ${staff.supportMembershipId}::uuid`;
+    supportUserId = support?.user_id ?? '';
+
+    // Two ORGANIZATION communities of the lab admin, each behind its own product; `buyer` holds the first only.
+    for (const [key, name] of [
+      ['orgA', 'orgA'],
+      ['orgB', 'orgB'],
+    ] as const) {
+      const created = await request('/v1/communities', tokens.labAdmin, {
+        method: 'POST',
+        body: JSON.stringify({ name: `${PREFIX}${name}` }),
+      });
+      expect(created.status, `community ${name}`).toBe(201);
+      fx[key] = ((await created.json()) as { id: string }).id;
+    }
+    for (const [key, name, community, cents] of [
+      ['productA', 'produto A', fx.orgA, 1990],
+      ['productB', 'produto B', fx.orgB, 990],
+    ] as const) {
+      const product = await request('/v1/store/products', tokens.labAdmin, {
+        method: 'POST',
+        body: JSON.stringify({
+          name: `${PREFIX}${name}`,
+          priceCents: cents,
+          communityIds: [community],
+        }),
+      });
+      expect(product.status, `product ${name} -> ${await product.clone().text()}`).toBe(201);
+      fx[key] = ((await product.json()) as { id: string }).id;
+    }
+    await entitle(people.buyer);
+    // A MEMBER community of the buyer (never locked by the store).
+    const member = await request('/v1/communities', people.buyer.token, {
+      method: 'POST',
+      body: JSON.stringify({ name: `${PREFIX}comunidade do comprador` }),
+    });
+    expect(member.status, `member community -> ${await member.clone().text()}`).toBe(201);
+    fx.member = ((await member.json()) as { id: string }).id;
+
+    // reader follows the buyer and `x`; `vfan` is the second reader that holds nothing either.
+    expect((await follow(people.reader, people.buyer)).status).toBe(200);
+    expect((await follow(people.reader, people.x)).status).toBe(200);
+    expect((await follow(people.vfan, people.buyer)).status).toBe(200);
+
+    fx.outside = await textPost(
+      people.buyer.userId,
+      `${PREFIX}comprador fora da comunidade`,
+      hoursAgo(5),
+    );
+    fx.c1 = await communityPost(
+      people.buyer.userId,
+      fx.orgA,
+      `${PREFIX}comprador na org A, 1`,
+      hoursAgo(3),
+    );
+    // The NEWEST organization-voiced post (`visibility = 'tenant'`) of each community: the one RLS admits as the free
+    // sample to a locked viewer (`app.feed_sample_post_ids`), the case where only `NOT_LOCKED` keeps it off the grid. A
+    // member whose past posts carry that audience (an author later demoted from admin) is how a grid can meet one.
+    fx.c2 = await communityPost(
+      people.buyer.userId,
+      fx.orgA,
+      `${PREFIX}comprador na org A, amostra`,
+      hoursAgo(2),
+      'tenant',
+    );
+    fx.d1 = await communityPost(
+      people.buyer.userId,
+      fx.orgB,
+      `${PREFIX}comprador na org B, única`,
+      hoursAgo(2),
+      'tenant',
+    );
+    fx.m1 = await communityPost(
+      people.buyer.userId,
+      fx.member,
+      `${PREFIX}comprador na comunidade de membros`,
+      hoursAgo(1),
+    );
+    fx.xOnly = await communityPost(people.x.userId, fx.orgA, `${PREFIX}x só na org A`, hoursAgo(1));
+    const [org] = await adminSql<{ id: string }[]>`
+      insert into public.feed_posts (tenant_id, author_user_id, caption, visibility)
+      values (${labTenantId}::uuid, ${supportUserId}::uuid, ${`${PREFIX}aviso do suporte`}, 'tenant')
+      returning id::text as id`;
+    fx.supportOrg = org?.id ?? '';
+  });
+
+  afterAll(async () => {
+    await restoreCommunities();
+    await restoreStore();
+  });
+
+  it('1. D-903, GRID-12, EP-029: a locked community’s posts, the sample included, are absent for the locked reader; an entitlement shows both, its revocation hides both again', async () => {
+    const before = await gridIds(people.buyer.membershipId, people.reader.token, 'locked reader');
+    expect(before).toContain(fx.outside);
+    expect(before).toContain(fx.m1);
+    expect(before).not.toContain(fx.c1);
+    expect(before).not.toContain(fx.c2);
+    expect(before).not.toContain(fx.d1);
+
+    // Positive control, same test: the buyer, who holds the product, lists every one of them.
+    const owner = await gridIds(people.buyer.membershipId, people.buyer.token, 'buyer');
+    for (const id of [fx.outside, fx.c1, fx.c2, fx.m1]) expect(owner).toContain(id);
+    // orgB is behind a product the buyer does not hold: locked for the author too, so it is never a tile of theirs.
+    expect(owner).not.toContain(fx.d1);
+
+    await entitle(people.reader);
+    const granted = await gridIds(people.buyer.membershipId, people.reader.token, 'entitled');
+    expect(granted).toContain(fx.c1);
+    expect(granted).toContain(fx.c2);
+    expect(granted).not.toContain(fx.d1);
+
+    await setEntitlement(people.reader, 'revoked');
+    const revoked = await gridIds(people.buyer.membershipId, people.reader.token, 'revoked');
+    expect(revoked).not.toContain(fx.c1);
+    expect(revoked).not.toContain(fx.c2);
+    expect(revoked).toContain(fx.outside);
+  });
+
+  it('2. EP-030, UIC-18: no marker of any hidden post: no lockedCount, no sample, no access key, no extra key, one hidden post or many alike', async () => {
+    const res = await grid(people.buyer.membershipId, people.reader.token, '&limit=25');
+    const text = await res.clone().text();
+    const page = await pageOf(res, 'locked reader');
+    expect(Object.keys(page).sort()).toEqual(['items', 'nextCursor']);
+    for (const word of ['lockedCount', 'sample', '"access"', 'locked']) {
+      expect(text, word).not.toContain(word);
+    }
+    for (const item of page.items) expect('access' in item).toBe(false);
+    // orgA hides two posts, orgB hides one: the page lists neither and carries nothing that tells them apart.
+    const listed = ids(page.items);
+    expect(listed.filter((id) => [fx.c1, fx.c2, fx.d1].includes(id))).toEqual([]);
+    // The keys of a tile equal the keys of a tile on the owner's own page.
+    const own = await pageOf(await grid(people.buyer.membershipId, people.buyer.token), 'buyer');
+    expect(Object.keys(page.items[0] ?? {}).sort()).toEqual(Object.keys(own.items[0] ?? {}).sort());
+  });
+
+  it('3. UIC-18, EP-006: a person whose only posts are in the locked community reads 200 { items: [], nextCursor: null }', async () => {
+    const res = await grid(people.x.membershipId, people.reader.token, '&limit=25');
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ items: [], nextCursor: null });
+    // Positive control: the post exists and is listed once the author holds the product (so the empty page above was
+    // the lock, not a missing fixture); the reader, who holds nothing, still reads the empty page.
+    await entitle(people.x);
+    expect(await gridIds(people.x.membershipId, people.reader.token, 'x entitled, reader')).toEqual(
+      [],
+    );
+    expect(await gridIds(people.x.membershipId, people.x.token, 'x own, entitled')).toEqual([
+      fx.xOnly,
+    ]);
+    await setEntitlement(people.x, 'revoked');
+    expect(await gridIds(people.x.membershipId, people.x.token, 'x own, revoked')).toEqual([]);
+  });
+
+  it('4. D-903, D-74: with communities ON a member community’s post stays; with communities OFF every community post goes and a plain post stays', async () => {
+    const on = await gridIds(people.buyer.membershipId, people.vfan.token, 'communities on');
+    expect(on).toContain(fx.m1);
+    expect(on).toContain(fx.outside);
+
+    const restore = await setLabModule('communities', false);
+    try {
+      const off = await gridIds(people.buyer.membershipId, people.vfan.token, 'communities off');
+      expect(off).not.toContain(fx.m1);
+      expect(off).not.toContain(fx.c1);
+      expect(off).not.toContain(fx.c2);
+      expect(off).toContain(fx.outside);
+      // The buyer's own page follows the same rule: community posts simply stop being listed.
+      const own = await gridIds(people.buyer.membershipId, people.buyer.token, 'buyer, off');
+      expect(own).toEqual([fx.outside]);
+    } finally {
+      await restore();
+    }
+    expect(
+      await gridIds(people.buyer.membershipId, people.vfan.token, 'communities back on'),
+    ).toContain(fx.m1);
+  });
+
+  it('5. GRID-13, EP-031, EP-033, EP-034, EP-035: every asset status, a soft-deleted asset, the true position and readiness read at request time', async () => {
+    expect((await follow(people.vfan, people.stat)).status).toBe(200);
+    const statuses: AssetStatus[] = ['pending', 'processing', 'ready', 'failed', 'rejected'];
+    const byStatus = new Map<string, string>();
+    for (const [index, status] of statuses.entries()) {
+      const { postId } = await videoPost({
+        authorUserId: people.stat.userId,
+        caption: `${PREFIX}status ${status}`,
+        status,
+        createdAt: hoursAgo(20 - index),
+      });
+      byStatus.set(status, postId);
+    }
+    const deleted = await videoPost({
+      authorUserId: people.stat.userId,
+      caption: `${PREFIX}status apagado`,
+      status: 'ready',
+      createdAt: hoursAgo(10),
+      deletedAsset: true,
+    });
+    const mid = await textPost(people.stat.userId, `${PREFIX}status texto`, hoursAgo(8));
+
+    const asFollower = await gridIds(people.stat.membershipId, people.vfan.token, 'follower');
+    const asModerator = await gridIds(people.stat.membershipId, tokens.labAdmin, 'moderator');
+    const asAuthorPage = await pageOf(
+      await grid(people.stat.membershipId, people.stat.token, '&limit=25'),
+      'author',
+    );
+    const asAuthor = ids(asAuthorPage.items);
+    // Open viewers list `ready` and the text post only; the moderator is not the author.
+    for (const list of [asFollower, asModerator]) {
+      expect(list).toContain(byStatus.get('ready'));
+      expect(list).toContain(mid);
+      for (const status of ['pending', 'processing', 'failed', 'rejected']) {
+        expect(list, status).not.toContain(byStatus.get(status));
+      }
+      expect(list).not.toContain(deleted.postId);
+    }
+    // The author lists every one, with the status on the asset.
+    for (const [status, id] of byStatus) {
+      const item = asAuthorPage.items.find((entry) => entry.id === id);
+      expect(item, status).toBeDefined();
+      expect(item?.media[0]?.status, status).toBe(status);
+    }
+    const gone = asAuthorPage.items.find((entry) => entry.id === deleted.postId);
+    expect(gone?.mediaKind).toBe('video');
+    expect(gone?.media).toEqual([]);
+    // EP-034: the author's list is the true order by created_at desc, not "own posts first".
+    const stamps = asAuthorPage.items.map((item) => item.createdAt);
+    expect([...stamps].sort().reverse()).toEqual(stamps);
+    expect(asAuthor.indexOf(mid)).toBeLessThan(asAuthor.indexOf(deleted.postId));
+    expect(asAuthor.indexOf(deleted.postId)).toBeLessThan(
+      asAuthor.indexOf(byStatus.get('rejected') ?? ''),
+    );
+
+    // EP-035: the asset turns ready and the VERY NEXT follower read lists the post, no cache between.
+    const processing = byStatus.get('processing') ?? '';
+    expect(
+      await gridIds(people.stat.membershipId, people.vfan.token, 'before ready'),
+    ).not.toContain(processing);
+    await adminSql`
+      update public.media_assets
+         set status = 'ready', ready_at = now(), playback_id = ${`pb-${crypto.randomUUID()}`}, duration_seconds = 15
+       where id in (select media_asset_id from public.feed_post_media where post_id = ${processing}::uuid)`;
+    expect(await gridIds(people.stat.membershipId, people.vfan.token, 'after ready')).toContain(
+      processing,
+    );
+  });
+
+  it('6. EP-032, EP-034: one ready and one processing video: the follower lists one tile, the author two, differing by exactly the processing post, at its true position', async () => {
+    const video = await videoFixture();
+    const follower = await gridIds(people.vid.membershipId, people.vfan.token, 'follower');
+    const author = await gridIds(people.vid.membershipId, people.vid.token, 'author');
+    expect(follower).toEqual([video.textNew, video.ready, video.textOld]);
+    expect(author).toEqual([video.textNew, video.processing, video.ready, video.textOld]);
+    expect(author.filter((id) => !follower.includes(id))).toEqual([video.processing]);
+    // The post page serves the author's processing video: a tap never lands on a 404.
+    expect((await postPage(video.processing, people.vid.token)).status).toBe(200);
+  });
+
+  it('7. GRID-17, EP-048, EP-049, T-12.6-23: the block instant: the lock for the blocker, identical to the blocked member’s and a stranger’s, the post page 404 for the blocker', async () => {
+    const [first, second] = [
+      await textPost(people.blk.userId, `${PREFIX}blk um`, hoursAgo(2)),
+      await textPost(people.blk.userId, `${PREFIX}blk dois`, hoursAgo(1)),
+    ];
+    // A post inside a MEMBER community is readable by the whole tenant (D-701): the post page answers it with no
+    // follow, so the only thing that can turn it into a 404 for the blocker is `NOT_BLOCKED_AUTHOR`.
+    const inCommunity = await communityPost(
+      people.blk.userId,
+      fx.member,
+      `${PREFIX}blk na comunidade`,
+      hoursAgo(0.5),
+    );
+    expect((await follow(people.blkfan, people.blk)).status).toBe(200);
+    const before = await gridIds(people.blk.membershipId, people.blkfan.token, 'before the block');
+    expect(before).toEqual([inCommunity, second, first]);
+    for (const id of before) expect((await postPage(id, people.blkfan.token)).status).toBe(200);
+
+    const block = await request('/v1/blocks', people.blkfan.token, {
+      method: 'POST',
+      body: JSON.stringify({ userId: people.blk.userId }),
+    });
+    expect(block.status).toBeLessThan(300);
+    try {
+      const blocker = await grid(people.blk.membershipId, people.blkfan.token);
+      const blocked = await grid(people.blkfan.membershipId, people.blk.token);
+      const stranger = await grid(people.blk.membershipId, people.stranger.token);
+      for (const res of [blocker, blocked, stranger]) expect(res.status).toBe(403);
+      const headerNames = [blocker, blocked, stranger].map((res) =>
+        JSON.stringify(
+          [...res.headers.entries()].filter(([name]) => name !== 'x-request-id').sort(),
+        ),
+      );
+      const blockerText = await bodyText(blocker);
+      expect(await bodyText(blocked)).toBe(blockerText);
+      expect(await bodyText(stranger)).toBe(blockerText);
+      expect(JSON.parse(blockerText).error.details).toEqual({ access: 'follow_required' });
+      expect(blockerText.toLowerCase()).not.toContain('block');
+      for (const headers of headerNames) expect(headers.toLowerCase()).not.toContain('block');
+      // The post page answers the blocker the bare 404 for the post the follow does not gate (NOT_BLOCKED_AUTHOR is
+      // what turns it into a miss), and for the followers-audience posts the SAME 403 an ordinary stranger gets.
+      const hiddenPage = await postPage(inCommunity, people.blkfan.token);
+      expect(hiddenPage.status).toBe(404);
+      const hiddenBody = (await hiddenPage.json()) as Envelope;
+      expect(hiddenBody.error.code).toBe('NOT_FOUND');
+      expect(hiddenBody.error.details).toBeUndefined();
+      for (const id of [first, second]) {
+        const asBlocker = await postPage(id, people.blkfan.token);
+        const asStranger = await postPage(id, people.stranger.token);
+        expect(asBlocker.status, id).toBe(403);
+        expect(await bodyText(asBlocker)).toBe(await bodyText(asStranger));
+      }
+    } finally {
+      const unblock = await request(`/v1/blocks/${people.blk.userId}`, people.blkfan.token, {
+        method: 'DELETE',
+      });
+      expect(unblock.status).toBeLessThan(300);
+    }
+  });
+
+  it('8. D-901, GRID-06, EP-016, EP-017, EP-018: every tile is served by the post page for the SAME viewer; the excluded posts are not tiles; no viewer kind lists nothing vacuously', async () => {
+    const video = await videoFixture();
+    // [grid owner, viewer, a tile is expected]. The stranger gets the lock and no id; the support session reads its OWN grid.
+    const matrix: { name: string; membershipId: string; token: string; expectTiles: boolean }[] = [
+      {
+        name: 'author (video)',
+        membershipId: people.vid.membershipId,
+        token: people.vid.token,
+        expectTiles: true,
+      },
+      {
+        name: 'follower (video)',
+        membershipId: people.vid.membershipId,
+        token: people.vfan.token,
+        expectTiles: true,
+      },
+      {
+        name: 'moderator (video)',
+        membershipId: people.vid.membershipId,
+        token: tokens.labAdmin,
+        expectTiles: true,
+      },
+      {
+        name: 'author (community)',
+        membershipId: people.buyer.membershipId,
+        token: people.buyer.token,
+        expectTiles: true,
+      },
+      {
+        name: 'follower, locked (community)',
+        membershipId: people.buyer.membershipId,
+        token: people.reader.token,
+        expectTiles: true,
+      },
+      {
+        name: 'moderator (community)',
+        membershipId: people.buyer.membershipId,
+        token: tokens.labAdmin,
+        expectTiles: true,
+      },
+      {
+        name: 'support, own',
+        membershipId: staff.supportMembershipId,
+        token: tokens.labSupport,
+        expectTiles: true,
+      },
+    ];
+    for (const row of matrix) {
+      const walked = await walk(row.membershipId, row.token, 2);
+      expect(new Set(walked).size, `${row.name}: no repeat`).toBe(walked.length);
+      if (row.expectTiles)
+        expect(walked.length, `${row.name}: at least one tile`).toBeGreaterThan(0);
+      for (const id of walked) {
+        const res = await postPage(id, row.token);
+        expect(res.status, `${row.name}: tile ${id} served by the post page`).toBe(200);
+      }
+    }
+    // The relation is a SUBSET, not equality: excluded posts are not tiles for the viewer that must not see them.
+    const followerWalk = await walk(people.vid.membershipId, people.vfan.token, 2);
+    expect(followerWalk).not.toContain(video.processing);
+    expect((await postPage(video.processing, people.vid.token)).status).toBe(200);
+    const lockedWalk = await walk(people.buyer.membershipId, people.reader.token, 2);
+    expect(lockedWalk).not.toContain(fx.c2);
+    expect(lockedWalk).not.toContain(fx.d1);
+    // ...and the sample IS served by the post page to that same viewer (marked, read-only): excluded by design, not
+    // by accident, so the grid is a strict subset of what the post page serves.
+    const sample = await postPage(fx.c2, people.reader.token);
+    expect(sample.status).toBe(200);
+    expect(((await sample.json()) as { access?: string }).access).toBe('sample');
+    // The stranger gets the lock and no id at all.
+    const lock = await grid(people.vid.membershipId, people.stranger.token);
+    await lockOf(lock, 'stranger');
   });
 });
