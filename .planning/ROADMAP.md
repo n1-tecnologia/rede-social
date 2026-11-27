@@ -56,6 +56,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 - [x] **Phase 12: Formulário de perfil do tenant** - The tenant admin builds the profile form (short and long text, dropdown, multiple choice, radio and more); new members answer it right after their first login, members without a completed profile and members who had completed it before the form existed answer it too
 - [ ] **Phase 12.4: Abertura de chamado no suporte (INSERTED)** - A member's message to support opens a case with a number and a status; the support team takes it, answers it, resolves it and closes it from an inbox with tabs by status; reverses D-221/D-225 of Phase 7 (the support chat had no status, owner or closing)
 - [x] **Phase 12.5: Mensagem de voz no chat (INSERTED)** - Anyone in a chat records a voice message on the spot (up to 5 minutes) and sends it; the other side plays it in the conversation; works in the support chat now and in the direct and group chats of Phase 11; previews read "Mensagem de voz" (completed 2026-11-17)
+- [ ] **Phase 12.6: Grade de publicações no perfil (INSERTED)** - A person's profile shows the posts they published as a three-per-row square grid, like the Instagram profile in the reference print, honouring the feed's visibility rules
 - [ ] **Phase 13: App nativo iOS e Android por tenant (white-label)** - Post-MVP, additive: each tenant gets its own native iOS and Android app (stage 1: a native shell around the web's own screens), fixed to the tenant's host, with every feature of the web app (member area and tenant admin), native push and links that open the app; the web, the PWA and the API stay as they are for a browser
 
 **MVP scope** (user decision 2026-09-25): the MVP is the pilot going live, closed by the go-live gate (D-344, 2026-10-01: Phase 8 runs the full gate, and the MVP is declared closed at 08.1's exit gate). It covers Phases 1-8 and their decimal insertions (01.1, 05.1, 05.2, 05.3). The "Rede social" module (Phases 9-11) is V2 scope promoted into this milestone; it is post-MVP, runs after Phase 8, and no MVP phase may depend on it.
@@ -2353,6 +2354,20 @@ Plans:
 **Cross-cutting constraints:**
 
 - Precondition for every task (D-33, D-365, D-417): `grep -q '^approved: true' .planning/sketches/024-phase-12.5-designed-screens/README.md` succeeds; if it does not, the executor stops and reports that the sketch gate is pending; the guard is the first clause of each task's verify command; the README's review-outcome corrections (recorded by plan 12) are binding
+
+### Phase 12.6: Grade de publicações no perfil (INSERTED)
+
+**Goal:** A person's profile shows the posts they published as a grid, three squares per row, like the Instagram profile in the reference print (`.planning/phases/12.6-grade-de-publicacoes-no-perfil/reference-instagram-profile.png`). Today no profile lists posts at all: Phase 9 left "no personal/profile feed" out of scope on 2026-09-25, and `GET /v1/feed` filters by community, media and scope, never by author. This phase adds the author's posts to the profile as a square-thumbnail grid and keeps every visibility rule the feed already enforces.
+**Scope**: Post-MVP, additive to the profile. Requested on 2026-11-27 from the owner's message (an Instagram profile print: a search magnifier, a profile tab for the students, a banner slot, the grid). It is the FIRST step of that request and nothing else in it: the magnifier search, the banner, restricting members to the owner's profile and the reel view counts are separate phases Igor will ask for one by one.
+**Depends on:** Phase 3 (member profiles), Phase 4 (the feed, its post model and visibility), Phase 9 (the follow graph and the audience a member post carries), Phase 05.3 (Reels), Phase 11.1 (what a buyer may see inside a community).
+**Requirements**: TBD
+**UI hint**: yes - a three-column square grid on `/perfil` and the member profile, per the reference print.
+**Open questions for discuss-phase**: whose profile gets the grid (the member's own, another member's, the tenant admin's, or all); how the grid honours the audience rules (admin posts for everyone, a member's post only for their followers, locked communities); what a tile shows for text-only, image, carousel and video posts; what a tap opens; paging and empty state.
+**Plans:** 0 plans
+
+Plans:
+
+- [ ] TBD (run /gsd-plan-phase 12.6 to break down)
 
 ### Phase 13: App nativo iOS e Android por tenant (white-label)
 
