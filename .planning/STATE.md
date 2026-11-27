@@ -4,15 +4,15 @@ current_phase: 11
 current_phase_name: Rede Social - Direct Messages, Member Blocking and Reports
 current_plan: 28
 status: human_needed
-stopped_at: Phase 12.6 UI-SPEC approved (Phase 11 still open, waiting for the owner's closure word)
-last_updated: "2026-11-27T14:18:12.470Z"
+stopped_at: "Phase 12.6 planned: 11 plans, 9 waves, verification passed (Phase 11 still open, waiting for the owner's closure word; STATE pointer left on Phase 11)"
+last_updated: "2026-11-27T15:29:45.271Z"
 last_activity: 2026-11-25
 last_activity_desc: Phase 11.1 closed by developer closure (UAT 7/7 on his word, security 75/75, verification passed with acknowledged gaps); pointer back on Phase 11
-state_head: e59a91312f6693f1486b334301c383b64f74676a
+state_head: 181db025db81c8670adbdc5634b3fa0cfe071496
 progress:
   total_phases: 37
   completed_phases: 0
-  total_plans: 539
+  total_plans: 550
   completed_plans: 511
   percent: 0
 ---
@@ -1379,6 +1379,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-27T14:18:11.272Z
-Stopped at: Phase 12.6 UI-SPEC approved (Phase 11 still open, waiting for the owner's closure word)
-Resume file: .planning/phases/12.6-grade-de-publicacoes-no-perfil/12.6-UI-SPEC.md
+Last session: 2026-11-27T15:29:44.267Z
+Stopped at: Phase 12.6 planned: 11 plans, 9 waves, verification passed (Phase 11 still open, waiting for the owner's closure word; STATE pointer left on Phase 11)
+Resume file: .planning/phases/12.6-grade-de-publicacoes-no-perfil/12.6-01-PLAN.md
