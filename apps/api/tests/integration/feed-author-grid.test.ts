@@ -162,7 +162,9 @@ const FEED_TABLES_PATTERN = 'feed_(posts|post_media|comments|likes|link_previews
  * Runs one request and counts the statements it cost against the feed tables (`pg_stat_statements`, summed over `calls`
  * and never over rows). `pg_stat_statements_reset()` needs the superuser connection; the API's own role must not have it.
  */
-async function measured(run: () => Promise<Response>): Promise<{ res: Response; calls: number }> {
+async function measured(
+  run: () => Response | Promise<Response>,
+): Promise<{ res: Response; calls: number }> {
   await adminSql`select pg_stat_statements_reset()`;
   const res = await run();
   const [row] = await adminSql<{ calls: number }[]>`
