@@ -43,9 +43,23 @@ begin;
 --    predicate, with `communities` off, and the author reading their own grid. If a measured plan ever misses the index the
 --    assertions are NOT loosened: the statement shape or the index is fixed (05.3-01).
 --
+-- 5. THE COUNT STATEMENT'S PLAN PIN AND ITS CROSS-TENANT NEGATIVE (GRID-04, GRID-14, GRID-16, D-910; T-12.6-31, T-12.6-33; plan
+--    12.6-05). `GET /v1/feed/authors/{membershipId}/count` runs ONE `count(*)::int` over the SAME author-grid predicate as the
+--    list, on a slim `from` (posts, the author's membership, the community left join: no likes, link-preview, media lateral or
+--    member-profile join). It has no order and no limit, so what is pinned is the INDEX BY NAME and the absence of a sequential
+--    scan of `feed_posts` (the count of a prolific author must read that author's entries, never every tenant's rows), in the
+--    three shapes the service builds (communities on for another viewer, communities off, the author reading their own), each
+--    with the POSITIVE CONTROL that the count in the member lane EQUALS the number of rows the list statement returns when its
+--    `limit` is taken off (the equality the API test proves, here inside Postgres). MEASURED 2026-11-27: with no order to
+--    deliver the planner counts through `Bitmap Index Scan on feed_posts_tenant_author_idx` (the old two-column index, 2.5 MB
+--    here) and not through the 22 MB `feed_posts_tenant_author_created_idx`, which carries two more columns the count does not
+--    read; both are keyed `(tenant_id, author_user_id, ...)`, so the block pins an index probe on EITHER, with the author
+--    literal in the `Index Cond`, and no sequential scan; the by-name pin of the list (block 4) is unchanged. The cross-tenant negative: tenant B's lane
+--    counts zero for tenant A's author with the author's id literal, beside the positive control in tenant A's lane.
+--
 -- Fixture ids use the `24300000-…` prefix, tenants `pgtap-author-grid` and `pgtap-author-grid-b`. Like its siblings, this
 -- file ROLLS BACK.
-select plan(42);
+select plan(55);
 
 -- ── fixture (as the migration role) ────────────────────────────────────────────────────────────
 select tests.tenant('pgtap-author-grid', 'Grade do autor', '24300000-0000-4000-8000-000000000001');
@@ -413,6 +427,125 @@ select doesnt_match(current_setting('tests.plan_grid_own'), 'Seq Scan on feed_po
   '4: …with no sequential scan of feed_posts');
 select doesnt_match(current_setting('tests.plan_grid_own'), 'Sort Key: p\.created_at',
   '4: …and no Sort of the page');
+
+-- ── 5. the count statement's plan pin and cross-tenant negative ─────────────────────────────────
+-- the service's count statement, one builder (owner context). The three conditions repeated from `feedPage` plus the grid
+-- predicate; no projection joins.
+create or replace function pg_temp.count_sql(
+  p_author uuid, p_communities boolean, p_viewer_is_author boolean
+) returns text
+language plpgsql as $$
+begin
+  return $q$
+    select count(*)::int as n
+      from feed_posts p
+      join memberships ms on ms.user_id = p.author_user_id
+      left join public.communities c on c.id = p.community_id and c.tenant_id = p.tenant_id
+     where p.deleted_at is null and c.deleted_at is null
+       and not app.is_blocked_by_viewer(p.author_user_id)
+       and p.author_user_id = $q$ || quote_literal(p_author::text) || $q$::uuid
+       $q$ || case when p_communities
+                   then $q$and (p.community_id is null or p.community_id <> all (coalesce((select app.community_locked_ids()), '{}'::uuid[])))$q$
+                   else $q$and p.community_id is null$q$ end || $q$
+       and (p.visibility = 'tenant' or p.visibility = 'community'
+            or (p.visibility = 'followers' and (select app.social_enabled())
+                and p.author_user_id = any (coalesce((select app.social_visible_author_ids()), '{}'::uuid[]))))
+       $q$ || case when p_viewer_is_author then ''
+                   else $q$and (p.media_kind <> 'video' or exists (
+                          select 1 from feed_post_media vm join media_assets va on va.id = vm.media_asset_id
+                           where vm.post_id = p.id and vm.kind = 'video' and va.status = 'ready'))$q$ end;
+end
+$$;
+select set_config('tests.count_default',
+  pg_temp.count_sql('24300000-0000-4000-8000-000000000003', true, false), true);
+select set_config('tests.count_off',
+  pg_temp.count_sql('24300000-0000-4000-8000-000000000003', false, false), true);
+select set_config('tests.count_own',
+  pg_temp.count_sql('24300000-0000-4000-8000-000000000003', true, true), true);
+
+-- the member lane of `other`: the plans, the counts, and the same list statements with their `limit` taken off (the tiles a
+-- full walk would return), so the equality is read inside Postgres
+select tests.as_tenant('24300000-0000-4000-8000-000000000001', '24300000-0000-4000-8000-000000000004');
+do $$
+declare
+  v_name text;
+  v_plan text;
+  v_line text;
+  v_n int;
+begin
+  foreach v_name in array array['count_default', 'count_off'] loop
+    v_plan := '';
+    for v_line in execute 'explain (costs off) ' || current_setting('tests.' || v_name) loop
+      v_plan := v_plan || v_line || E'\n';
+    end loop;
+    perform set_config('tests.plan_' || v_name, v_plan, true);
+    execute current_setting('tests.' || v_name) into v_n;
+    perform set_config('tests.n_' || v_name, v_n::text, true);
+  end loop;
+  execute 'select count(*) from (' || replace(current_setting('tests.grid_default'), 'limit 25', '') || ') q' into v_n;
+  perform set_config('tests.tiles_default', v_n::text, true);
+  execute 'select count(*) from (' || replace(current_setting('tests.grid_off'), 'limit 25', '') || ') q' into v_n;
+  perform set_config('tests.tiles_off', v_n::text, true);
+end
+$$;
+reset role;
+-- the author reading their own grid
+select tests.as_tenant('24300000-0000-4000-8000-000000000001', '24300000-0000-4000-8000-000000000003');
+do $$
+declare
+  v_plan text := '';
+  v_line text;
+  v_n int;
+begin
+  for v_line in execute 'explain (costs off) ' || current_setting('tests.count_own') loop
+    v_plan := v_plan || v_line || E'\n';
+  end loop;
+  perform set_config('tests.plan_count_own', v_plan, true);
+  execute current_setting('tests.count_own') into v_n;
+  perform set_config('tests.n_count_own', v_n::text, true);
+  execute 'select count(*) from (' || replace(current_setting('tests.grid_own'), 'limit 25', '') || ') q' into v_n;
+  perform set_config('tests.tiles_own', v_n::text, true);
+end
+$$;
+reset role;
+-- tenant B's lane counts tenant A's author with the author's id literal: zero
+select tests.as_tenant('24300000-0000-4000-8000-000000000011', '24300000-0000-4000-8000-000000000013');
+do $$
+declare
+  v_n int;
+begin
+  execute current_setting('tests.count_default') into v_n;
+  perform set_config('tests.n_count_other_tenant', v_n::text, true);
+end
+$$;
+reset role;
+
+select cmp_ok(current_setting('tests.n_count_default')::int, '>', 1000,
+  '5: positive control: in a member lane the real count statement counts a large share of the author''s 3,000 posts (the mixed fixture does not empty it)');
+select is(current_setting('tests.n_count_default')::int, current_setting('tests.tiles_default')::int,
+  '5: the count equals the tiles of the list statement without its limit (communities on, another viewer)');
+select matches(current_setting('tests.plan_count_default'), 'Index Scan using feed_posts_tenant_author(_created)?_idx|Bitmap Index Scan on feed_posts_tenant_author(_created)?_idx',
+  '5: the count statement (communities on, another viewer) is an index probe on an AUTHOR-keyed index of feed_posts (measured 2026-11-27: Bitmap Index Scan on the smaller feed_posts_tenant_author_idx, see the file header)');
+select matches(current_setting('tests.plan_count_default'), 'Index Cond: \(\(tenant_id = .*AND \(author_user_id = ',
+  '5: …with the tenant AND the author literal in the Index Cond, so the count reads that author''s entries and never filters the tenant''s posts');
+select doesnt_match(current_setting('tests.plan_count_default'), 'Seq Scan on feed_posts',
+  '5: …with no sequential scan of feed_posts (which would read every tenant)');
+select doesnt_match(current_setting('tests.plan_count_default'), 'feed_likes|feed_link_previews|member_profiles',
+  '5: …and the slim from joins no likes, link-preview or member-profile table');
+select is(current_setting('tests.n_count_off')::int, current_setting('tests.tiles_off')::int,
+  '5: the count equals the tiles with `communities` off (`p.community_id is null` in place of the locked-community fragment)');
+select matches(current_setting('tests.plan_count_off'), 'Index Scan using feed_posts_tenant_author(_created)?_idx|Bitmap Index Scan on feed_posts_tenant_author(_created)?_idx',
+  '5: …and that count is an index probe on an author-keyed index');
+select doesnt_match(current_setting('tests.plan_count_off'), 'Seq Scan on feed_posts',
+  '5: …with no sequential scan of feed_posts');
+select is(current_setting('tests.n_count_own')::int, current_setting('tests.tiles_own')::int,
+  '5: the count equals the tiles of the author reading their OWN grid (no ready-or-not-video clause)');
+select matches(current_setting('tests.plan_count_own'), 'Index Scan using feed_posts_tenant_author(_created)?_idx|Bitmap Index Scan on feed_posts_tenant_author(_created)?_idx',
+  '5: …and the author''s own count is an index probe on an author-keyed index');
+select doesnt_match(current_setting('tests.plan_count_own'), 'Seq Scan on feed_posts',
+  '5: …with no sequential scan of feed_posts');
+select is(current_setting('tests.n_count_other_tenant')::int, 0,
+  '5: tenant B''s lane counts ZERO of tenant A''s author even with the author''s id literal (positive control: the member lane of tenant A counted above)');
 
 select * from finish();
 rollback;

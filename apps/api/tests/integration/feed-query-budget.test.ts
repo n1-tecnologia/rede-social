@@ -991,3 +991,101 @@ describe('GET /v1/feed?authorId= — the author grid list query budget (12.6-04)
     expect(await feedCalls()).toBe(FEED_LIST_STATEMENT_BUDGET);
   });
 });
+
+/**
+ * 12.6-05 (GRID-04, GRID-14, D-910, T-12.6-33; EP-011 for the count) — `GET /v1/feed/authors/{membershipId}/count` costs at
+ * most ONE statement against the feed tables for an author with a page worth of posts and for an empty own grid, with the
+ * floor above zero; a refused count (the lock) costs ZERO because the target is resolved from `memberships` before any feed
+ * table is read. REUSES `FEED_TABLES_PATTERN`, `feedCalls` and `FEED_LIST_STATEMENT_BUDGET` above, untouched.
+ *
+ * Fixture: 26 organization posts of the demo admin (a full page of 24 plus two), and two throwaway rede-lab members (`social`
+ * on for the span, put back): `a` has no post and `b` does not follow `a`.
+ */
+describe('GET /v1/feed/authors/{membershipId}/count — the author grid count query budget (12.6-05)', () => {
+  const CAPTION = 'Orcamento contagem ';
+  const SHARED = 'budget126c';
+  let adminMembershipId = '';
+  const lab = { a: { token: '', membershipId: '' }, b: { token: '', membershipId: '' } };
+  let restoreSocial: () => Promise<void> = async () => {};
+
+  const countAs = (membershipId: string, bearer: string, host: string) =>
+    api.request(`/v1/feed/authors/${membershipId}/count`, {
+      headers: { authorization: `Bearer ${bearer}`, 'x-tenant-host': host },
+    });
+
+  beforeAll(async () => {
+    await removeIdentitiesByPrefix(SHARED);
+    await adminSql`delete from public.feed_posts where caption like ${`${CAPTION}%`}`;
+    const [tenant] = await adminSql<{ id: string }[]>`
+      select id::text as id from public.tenants where slug = 'rede-demo'`;
+    const demoTenantId = tenant?.id ?? '';
+    const [admin] = await adminSql<{ id: string; user_id: string }[]>`
+      select m.id::text as id, m.user_id::text as user_id from public.memberships m
+        join public.users u on u.id = m.user_id
+       where m.tenant_id = ${demoTenantId}::uuid and u.email = 'admin@rede-demo.local'`;
+    adminMembershipId = admin?.id ?? '';
+    await adminSql`
+      insert into public.feed_posts (tenant_id, author_user_id, caption, visibility, created_at)
+      select ${demoTenantId}::uuid, ${admin?.user_id ?? null}::uuid, ${CAPTION} || g, 'tenant',
+             now() - (g * interval '1 second') - interval '1 hour'
+        from generate_series(1, 26) g`;
+
+    restoreSocial = await withSocialEnabled('lab');
+    for (const key of ['a', 'b'] as const) {
+      const identity = await createSharedIdentity({
+        prefix: SHARED,
+        memberships: [{ host: 'lab' }],
+      });
+      lab[key].token = await signInAs(identity.email, identity.password);
+      const [row] = await adminSql<{ id: string }[]>`
+        select m.id::text as id from public.memberships m
+          join public.tenants t on t.id = m.tenant_id
+         where m.user_id = ${identity.userId}::uuid and t.slug = 'rede-lab'`;
+      lab[key].membershipId = row?.id ?? '';
+    }
+  });
+
+  afterAll(async () => {
+    await adminSql`delete from public.feed_posts where caption like ${`${CAPTION}%`}`;
+    await removeIdentitiesByPrefix(SHARED);
+    await restoreSocial();
+  });
+
+  it(`the count of a grid holding more than a page costs at most ${FEED_LIST_STATEMENT_BUDGET} statement against the feed tables, floor above zero (GRID-04)`, async () => {
+    await adminSql`select pg_stat_statements_reset()`;
+    const res = await countAs(adminMembershipId, adminToken, HOSTS.demo);
+    expect(res.status).toBe(200);
+    // Not vacuous: more than one page of posts was counted by that one statement.
+    expect(((await res.json()) as { count: number }).count).toBeGreaterThanOrEqual(26);
+
+    const calls = await feedCalls();
+    expect(calls).toBeGreaterThan(0);
+    expect(calls).toBeLessThanOrEqual(FEED_LIST_STATEMENT_BUDGET);
+  });
+
+  it(`an empty own grid still costs exactly ${FEED_LIST_STATEMENT_BUDGET} statement, the floor proving it was measured (EP-011)`, async () => {
+    await adminSql`select pg_stat_statements_reset()`;
+    const res = await countAs(lab.a.membershipId, lab.a.token, HOSTS.lab);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ count: 0 });
+
+    const calls = await feedCalls();
+    expect(calls).toBeGreaterThan(0);
+    expect(calls).toBe(FEED_LIST_STATEMENT_BUDGET);
+  });
+
+  it('a refused count costs ZERO feed statements and an open count exactly one: the target resolution reads `memberships` only', async () => {
+    // lab.b does not follow lab.a: the lock.
+    await adminSql`select pg_stat_statements_reset()`;
+    const refused = await countAs(lab.a.membershipId, lab.b.token, HOSTS.lab);
+    expect(refused.status).toBe(403);
+    expect(await feedCalls()).toBe(0);
+
+    // Positive control, same test: the open count is measured above zero, so the 0 above is the refusal and not a pattern
+    // that matches nothing.
+    await adminSql`select pg_stat_statements_reset()`;
+    const open = await countAs(lab.a.membershipId, lab.a.token, HOSTS.lab);
+    expect(open.status).toBe(200);
+    expect(await feedCalls()).toBe(FEED_LIST_STATEMENT_BUDGET);
+  });
+});

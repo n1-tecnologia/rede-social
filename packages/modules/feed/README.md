@@ -75,8 +75,12 @@ exported only because stored blobs may still carry the key.
 A member's post is stamped `visibility = 'followers'` (the service derives it from the author's role,
 never from the request; `feed_posts_social_insert_gate` backs it) and is read only by its author, the
 author's live followers and the moderator: `feed_posts_social_gate` (restrictive) at the database and
-`memberPostVisible` in the service. `GET /v1/feed` never lists a member post; `?scope=explorar` lists
-them, chronologically and following-only (09-03).
+`memberPostVisible` in the service. `GET /v1/feed` without `authorId` never lists a member post;
+`?scope=explorar` lists them, chronologically and following-only (09-03). With `authorId` (12.6,
+D-898) it lists that author's posts for exactly the viewers the post page admits: the author, a live
+follower and a holder of `moderation.manage`; a stranger gets the closed `follow_required` lock
+(D-902), never a number, and a locked community's posts and another person's unfinished video stay
+off the grid (D-903, D-907).
 
 Contract keys the audience added (`./contracts`): the `scope` query key of `feedQuerySchema`
 (`FEED_SCOPES`, only `explorar`; refused with `media` or `communityId`), `audience` on a post
@@ -85,6 +89,15 @@ when a holder of `moderation.manage` would remove it rather than delete it) and 
 the page (only on an empty first Explorar page of a non-moderator). The locked answer for a member
 who does not follow the author (`follow_required`, with `postLockedAuthorSchema`) is one of
 `ACCESS_REFUSALS`; likes, comments, replies and threads share one interaction guard.
+
+Contract keys the profile post grid added (12.6): the `authorId` query key of `feedQuerySchema` (a
+filter, never an authorisation; refused with `communityId`, `media` or `scope` as `author_conflict`),
+the constant `FEED_GRID_PAGE_SIZE` (24, the grid's page size, a multiple of three and under
+`FEED_MAX_PAGE_SIZE`) and the sibling read `GET /v1/feed/authors/{membershipId}/count`
+(`feedAuthorParamsSchema`, `feedAuthorCountSchema`, `{ count }`): a LIVE exact `count(*)` over the same
+predicate as the grid, so it equals the tiles a full walk returns for that viewer; it takes no query key,
+answers the list's refusals byte for byte and is never a key of `feedPageSchema` or a stored counter. The
+author read adds no kernel import beyond those listed below.
 
 ## Kernel dependencies
 

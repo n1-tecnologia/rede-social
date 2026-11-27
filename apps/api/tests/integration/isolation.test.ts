@@ -14397,3 +14397,98 @@ describe('phase 11.1 sweep (11.1-09)', () => {
     }
   });
 });
+
+describe('phase 12.6 sweep (12.6-05)', () => {
+  it('author grid sweep: the count and the author list of another tenant’s membership id are the bare 404 of an unknown uuid beside their own-tenant positive control; the host mismatch is refused and an anonymous call is refused (GRID-16, TENANT-05)', async () => {
+    const restoreDemo = await withSocialEnabled('demo');
+    const restoreLab = await withSocialEnabled('lab');
+    const caption = `Varredura da grade ${RUN}`;
+    try {
+      const labMemberUser = await userIdOf('member@rede-lab.local');
+      const demoMemberUser = await userIdOf('member@rede-demo.local');
+      await adminSql`
+        insert into public.feed_posts (tenant_id, author_user_id, caption, visibility)
+        values (${tenantIds.lab}::uuid, ${labMemberUser}::uuid, ${caption}, 'followers'),
+               (${tenantIds.demo}::uuid, ${demoMemberUser}::uuid, ${caption}, 'followers')`;
+
+      const countPath = (membershipId: string) => `/v1/feed/authors/${membershipId}/count`;
+      const listPath = (membershipId: string) => `/v1/feed?authorId=${membershipId}`;
+      const unknown = crypto.randomUUID();
+
+      // The demo session on the demo host asking the LAB member's membership id: the bare 404 of an unknown uuid, on the
+      // count route and on the author list alike.
+      const unknownCount = sansRequestId(
+        await expectBareNotFound(
+          await send('GET', countPath(unknown), tokens.demoMember, HOSTS.demo),
+          'unknown id, count',
+        ),
+      );
+      const foreignCount = await expectBareNotFound(
+        await send('GET', countPath(membershipIds.lab), tokens.demoMember, HOSTS.demo),
+        'the lab membership id, count, as a demo member',
+      );
+      expect(sansRequestId(foreignCount)).toBe(unknownCount);
+      const foreignList = await expectBareNotFound(
+        await send('GET', listPath(membershipIds.lab), tokens.demoMember, HOSTS.demo),
+        'the lab membership id, author list, as a demo member',
+      );
+      expect(sansRequestId(foreignList)).toBe(unknownCount);
+      // The demo admin (a moderator in its own tenant) gets no privilege across the lane either.
+      const foreignAdmin = await expectBareNotFound(
+        await send('GET', countPath(membershipIds.lab), tokens.demoAdmin, HOSTS.demo),
+        'the lab membership id, count, as the demo admin',
+      );
+      expect(sansRequestId(foreignAdmin)).toBe(unknownCount);
+      // ...and the other way round.
+      const reverse = await expectBareNotFound(
+        await send('GET', countPath(membershipIds.demo), tokens.labMember, HOSTS.lab),
+        'the demo membership id, count, as a lab member',
+      );
+      expect(sansRequestId(reverse)).toBe(unknownCount);
+      for (const text of [foreignCount, foreignList, foreignAdmin, reverse]) {
+        expect(text).not.toContain(caption);
+        expect(text).not.toContain(membershipIds.lab);
+        expect(text).not.toContain(membershipIds.demo);
+      }
+
+      // Positive control: each member reads their OWN membership id on their own host, and the count equals the list.
+      for (const [token, host, membershipId, label] of [
+        [tokens.demoMember, HOSTS.demo, membershipIds.demo, 'demo'],
+        [tokens.labMember, HOSTS.lab, membershipIds.lab, 'lab'],
+      ] as const) {
+        const own = await send('GET', countPath(membershipId), token, host);
+        expect(own.status, `${label} own count`).toBe(200);
+        const { count } = (await own.json()) as { count: number };
+        expect(count, `${label} own count is at least the swept post`).toBeGreaterThanOrEqual(1);
+        const list = await send('GET', `${listPath(membershipId)}&limit=25`, token, host);
+        expect(list.status, `${label} own list`).toBe(200);
+        const page = (await list.json()) as {
+          items: { caption: string }[];
+          nextCursor: string | null;
+        };
+        expect(page.items.some((item) => item.caption === caption)).toBe(true);
+        if (page.nextCursor === null)
+          expect(count, `${label} count equals tiles`).toBe(page.items.length);
+      }
+
+      // A session presented on another tenant's registered host is refused before any read.
+      await expectHostRefused(
+        await send('GET', countPath(membershipIds.demo), tokens.demoMember, HOSTS.lab),
+        'demo session on the lab host, count',
+      );
+      await expectHostRefused(
+        await send('GET', countPath(membershipIds.lab), tokens.labMember, HOSTS.demo),
+        'lab session on the demo host, count',
+      );
+      // An anonymous call is refused.
+      const anonymous = await request(countPath(membershipIds.demo), undefined, {
+        [TENANT_HOST_HEADER]: HOSTS.demo,
+      });
+      expect(anonymous.status).toBe(401);
+    } finally {
+      await adminSql`delete from public.feed_posts where caption = ${caption}`;
+      await restoreLab();
+      await restoreDemo();
+    }
+  });
+});

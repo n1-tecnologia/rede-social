@@ -204,6 +204,8 @@ export const ISOLATION_INVENTORY: Record<string, IsolationEntry> = {
   'GET /v1/feed': { case: 'a' },
   'GET /v1/feed/video-communities': { case: 'b9' },
   'GET /v1/feed/posts/:postId': { case: 'b' },
+  // 12.6-05 (GRID-16): the author grid's count answers another tenant's membership id as the bare 404 of an unknown uuid.
+  'GET /v1/feed/authors/:membershipId/count': { case: 'author grid sweep' },
   // 10-10: a post naming a member community of another tenant is the bare 404 (the owner seam).
   'POST /v1/feed/posts': { case: 'phase 10 sweep: member communities and their posts' },
   'PATCH /v1/feed/posts/:postId': { case: 'inventory sweep: feed' },
