@@ -2363,11 +2363,47 @@ Plans:
 **Requirements**: GRID-01..GRID-27 (new `### Profile post grid (Phase 12.6)` group added by Phase 12.6 planning, 2026-11-27)
 **UI hint**: yes - a three-column square grid on `/perfil` and the member profile, per the reference print.
 **Open questions for discuss-phase**: whose profile gets the grid (the member's own, another member's, the tenant admin's, or all); how the grid honours the audience rules (admin posts for everyone, a member's post only for their followers, locked communities); what a tile shows for text-only, image, carousel and video posts; what a tap opens; paging and empty state.
-**Plans:** 0 plans
+**Plans:** 0/11 plans executed (planned 2026-11-27: 11 plans in 9 waves; the database, poster, author-read, predicate, count and web data-layer plans (01 to 06) run first and are not gated; plans 07 to 10 draw the new screens and stop at their guard until Igor approves sketch 027 (`approved: true` in `.planning/sketches/027-phase-12.6-designed-screens/README.md`, never written by an agent); plan 11 is the release plan)
 
 Plans:
 
-- [ ] TBD (run /gsd-plan-phase 12.6 to break down)
+**Wave 1**
+
+- [ ] 12.6-01-PLAN.md — The author-lookup index `feed_posts_tenant_author_created_idx` (expand-only), its local push and the pgTAP plan pin with cross-tenant negatives
+- [ ] 12.6-02-PLAN.md — The sized video poster route `GET /v1/media/{assetId}/poster` behind the playback gate, the provider `signPoster`, `mediaPosterUrl` and the same-origin web proxy
+
+**Wave 2** *(blocked on Wave 1 completion)*
+
+- [ ] 12.6-03-PLAN.md — `GET /v1/feed?authorId=`: the contract key, the access decision table and the lock before any post is read (the backend tracer)
+
+**Wave 3** *(blocked on Wave 2 completion)*
+
+- [ ] 12.6-04-PLAN.md — What is listed: locked communities, communities off, other people's unfinished video, blocks, paging, the statement budget and the real statement's plan pin
+
+**Wave 4** *(blocked on Wave 3 completion)*
+
+- [ ] 12.6-05-PLAN.md — `GET /v1/feed/authors/{membershipId}/count`: the live count under the same gate, hidden behind the same lock
+
+**Wave 5** *(blocked on Waves 1 and 4 completion)*
+
+- [ ] 12.6-06-PLAN.md — Web data layer: the four-state loaders, the gate that decides whether to ask, the pure tile functions and the paging action
+
+**Wave 6** *(blocked on Wave 5 completion)*
+
+- [ ] 12.6-07-PLAN.md — The props-only tile package `ProfilePostGrid` and `ProfilePostTile` (gated on sketch 027)
+- [ ] 12.6-08-PLAN.md — The "Publicações" count cell, the lock block "Siga para ver as publicações", the grid skeleton and the focusable heading (gated)
+
+**Wave 7** *(blocked on Wave 6 completion)*
+
+- [ ] 12.6-09-PLAN.md — The grid section: own Suspense, the four states, infinite scroll, inline retry and the empty states (gated)
+
+**Wave 8** *(blocked on Wave 7 completion)*
+
+- [ ] 12.6-10-PLAN.md — The grid on `/perfil` and `/membros/[membershipId]` in the contract's order, and the Playwright spec (gated)
+
+**Wave 9** *(blocked on Wave 8 completion)*
+
+- [ ] 12.6-11-PLAN.md — Release notes in `docs/DEPLOY.md`, the owner's ledger `12.6-MANUAL-PROOFS.md`, the api-coverage line and the phase exit gate
 
 ### Phase 13: App nativo iOS e Android por tenant (white-label)
 
