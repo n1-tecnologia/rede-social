@@ -226,6 +226,18 @@ export const feedPosts = pgTable(
       .where(sql`media_kind = 'video'`),
     // "this member's posts" (a profile tab, Phase 8 moderation) without a sequential scan.
     index('feed_posts_tenant_author_idx').on(t.tenantId, t.authorUserId),
+    // 12.6 (GRID-05, D-898, D-909): serves the author-filtered read of `GET /v1/feed` (the profile
+    // grid) in the feed's ONE ordering expression `created_at desc, id desc`. The old index above
+    // carries no order, so `order by created_at desc, id desc limit 25` would sort every post of a
+    // prolific author; this one delivers the order, so a page of 24 reads 25 index entries.
+    //
+    // Partial on live rows because every read adds `p.deleted_at is null`; the predicate is the
+    // LITERAL the statement writes, since only a literal lets the planner prove a partial index.
+    // `.desc().nullsFirst()` on both key columns for the reason stated on the first index of this
+    // list. The old non-ordered index STAYS (expand-only, GRID-27).
+    index('feed_posts_tenant_author_created_idx')
+      .on(t.tenantId, t.authorUserId, t.createdAt.desc().nullsFirst(), t.id.desc().nullsFirst())
+      .where(sql`deleted_at is null`),
     // ── 09-04 (SOCIAL-04, SOCIAL-10, EXPL-02): the THREE AUDIENCES get their own partial indexes. The
     // member timeline is far denser than the organization's (the spike's fixture: 20000 member posts
     // against 2400 organization posts), so an index that holds both makes Início walk and discard the
