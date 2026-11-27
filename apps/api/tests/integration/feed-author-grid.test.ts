@@ -49,7 +49,9 @@ const people: Record<
   | 'blkfan'
   | 'pager'
   | 'pfan'
-  | 'stat',
+  | 'stat'
+  | 'tie'
+  | 'micro',
   Person
 > = {
   author: blank('author'),
@@ -69,6 +71,8 @@ const people: Record<
   pager: blank('pager'),
   pfan: blank('pfan'),
   stat: blank('stat'),
+  tie: blank('tie'),
+  micro: blank('micro'),
 };
 const tokens = { labAdmin: '', labSupport: '', demoMember: '' };
 const staff = { adminUserId: '', adminMembershipId: '', supportMembershipId: '' };
@@ -1244,5 +1248,157 @@ describe('author grid exclusions', () => {
     // The stranger gets the lock and no id at all.
     const lock = await grid(people.vid.membershipId, people.stranger.token);
     await lockOf(lock, 'stranger');
+  });
+});
+
+describe('author grid paging', () => {
+  /** `count` live posts of `authorUserId`, one second apart, newest first by index 0. Returns their ids newest first. */
+  const manyPosts = async (authorUserId: string, count: number, tag: string): Promise<string[]> => {
+    const rows = await adminSql<{ id: string }[]>`
+      insert into public.feed_posts (tenant_id, author_user_id, caption, visibility, created_at)
+      select ${labTenantId}::uuid, ${authorUserId}::uuid, ${`${PREFIX}${tag} `} || g, 'followers',
+             now() - (g * interval '1 second') - interval '1 hour'
+        from generate_series(1, ${count}::int) g
+      returning id::text as id`;
+    return rows.map((row) => row.id);
+  };
+
+  const pageAt = async (membershipId: string, token: string, extra: string) =>
+    pageOf(await grid(membershipId, token, extra), `limit page ${extra}`);
+
+  beforeAll(async () => {
+    for (const author of [people.pager, people.tie, people.micro, people.empty, people.other]) {
+      expect((await follow(people.pfan, author)).status).toBe(200);
+    }
+  });
+
+  it('1. D-909, EP-004: 26 posts page as 24 + 2, and a page of exactly 24 with no 25th has a null cursor; with a 25th it is non-null', async () => {
+    const all = await manyPosts(people.pager.userId, 26, 'pager');
+    const first = await pageAt(people.pager.membershipId, people.pfan.token, '&limit=24');
+    expect(first.items).toHaveLength(24);
+    expect(first.nextCursor).not.toBeNull();
+    const second = await pageAt(
+      people.pager.membershipId,
+      people.pfan.token,
+      `&limit=24&cursor=${encodeURIComponent(first.nextCursor ?? '')}`,
+    );
+    expect(second.items).toHaveLength(2);
+    expect(second.nextCursor).toBeNull();
+    expect([...ids(first.items), ...ids(second.items)].sort()).toEqual([...all].sort());
+
+    // Exactly 24 and no 25th: a null cursor, so no "load more" ever comes back empty.
+    const exact = await manyPosts(people.empty.userId, 24, 'empty');
+    const full = await pageAt(people.empty.membershipId, people.pfan.token, '&limit=24');
+    expect(full.items).toHaveLength(24);
+    expect(full.nextCursor).toBeNull();
+    // With a 25th the cursor appears, and it leads to exactly that one post.
+    const [extra] = await manyPosts(people.empty.userId, 1, 'empty extra');
+    expect(extra).toBeDefined();
+    await adminSql`update public.feed_posts set created_at = now() - interval '2 hours' where id = ${extra ?? ''}::uuid`;
+    const over = await pageAt(people.empty.membershipId, people.pfan.token, '&limit=24');
+    expect(over.items).toHaveLength(24);
+    expect(over.nextCursor).not.toBeNull();
+    const rest = await pageAt(
+      people.empty.membershipId,
+      people.pfan.token,
+      `&limit=24&cursor=${encodeURIComponent(over.nextCursor ?? '')}`,
+    );
+    expect(ids(rest.items)).toEqual([extra]);
+    expect(exact).toHaveLength(24);
+  });
+
+  it('2. EP-004: limit=1 and limit=25 answer 200, limit=0 and limit=26 answer 400', async () => {
+    for (const limit of [1, 25]) {
+      expect(
+        (await grid(people.pager.membershipId, people.pfan.token, `&limit=${limit}`)).status,
+      ).toBe(200);
+    }
+    for (const limit of [0, 26]) {
+      const res = await grid(people.pager.membershipId, people.pfan.token, `&limit=${limit}`);
+      expect(res.status, `limit=${limit}`).toBe(400);
+      expect(((await res.json()) as Envelope).error.code).toBe('VALIDATION_FAILED');
+    }
+  });
+
+  it('3. EP-005: two posts with the IDENTICAL created_at come out in id desc order and a limit=1 walk returns each exactly once', async () => {
+    const stamp = new Date(Date.now() - 7_200_000).toISOString();
+    const rows = await adminSql<{ id: string }[]>`
+      insert into public.feed_posts (tenant_id, author_user_id, caption, visibility, created_at)
+      select ${labTenantId}::uuid, ${people.tie.userId}::uuid, ${`${PREFIX}tie `} || g, 'followers', ${stamp}::timestamptz
+        from generate_series(1, 2) g
+      returning id::text as id`;
+    const expected = rows
+      .map((row) => row.id)
+      .sort()
+      .reverse();
+    const large = ids(
+      (await pageAt(people.tie.membershipId, people.pfan.token, '&limit=25')).items,
+    );
+    expect(large).toEqual(expected);
+    const walked = await walk(people.tie.membershipId, people.pfan.token, 1);
+    expect(walked).toEqual(expected);
+    expect(new Set(walked).size).toBe(2);
+  });
+
+  it('4. EP-008: two posts ONE MICROSECOND apart are ordered correctly and a limit=1 walk neither skips nor repeats one', async () => {
+    const [older] = await adminSql<{ id: string }[]>`
+      insert into public.feed_posts (tenant_id, author_user_id, caption, visibility, created_at)
+      values (${labTenantId}::uuid, ${people.micro.userId}::uuid, ${`${PREFIX}micro velha`}, 'followers',
+              '2026-11-20 10:00:00.000001+00'::timestamptz)
+      returning id::text as id`;
+    const [newer] = await adminSql<{ id: string }[]>`
+      insert into public.feed_posts (tenant_id, author_user_id, caption, visibility, created_at)
+      values (${labTenantId}::uuid, ${people.micro.userId}::uuid, ${`${PREFIX}micro nova`}, 'followers',
+              '2026-11-20 10:00:00.000002+00'::timestamptz)
+      returning id::text as id`;
+    // The microseconds are really stored (the fixture is not rounded away by the driver).
+    const [stored] = await adminSql<{ same: boolean }[]>`
+      select (select created_at from public.feed_posts where id = ${newer?.id ?? ''}::uuid)
+           > (select created_at from public.feed_posts where id = ${older?.id ?? ''}::uuid) as same`;
+    expect(stored?.same).toBe(true);
+    const large = ids(
+      (await pageAt(people.micro.membershipId, people.pfan.token, '&limit=25')).items,
+    );
+    expect(large).toEqual([newer?.id, older?.id]);
+    expect(await walk(people.micro.membershipId, people.pfan.token, 1)).toEqual([
+      newer?.id,
+      older?.id,
+    ]);
+  });
+
+  it('5. EP-007: a full grid walk equals the same author’s posts taken from the ordinary Inicio page, in the one ordering', async () => {
+    // The admin's organization posts are the ones Inicio lists, so the comparison is theirs: Inicio filtered to the
+    // admin's membership id against the admin's own grid, both walked to the end.
+    const admin = await adminSql<{ user_id: string }[]>`
+      select user_id::text as user_id from public.memberships where id = ${staff.adminMembershipId}::uuid`;
+    const adminUserId = admin[0]?.user_id ?? '';
+    const base = Date.now() - 10_800_000;
+    for (let i = 0; i < 5; i++) {
+      await adminSql`
+        insert into public.feed_posts (tenant_id, author_user_id, caption, visibility, created_at)
+        values (${labTenantId}::uuid, ${adminUserId}::uuid, ${`${PREFIX}inicio ${i}`}, 'tenant',
+                ${new Date(base - Math.floor(i / 2) * 1_000).toISOString()}::timestamptz)`;
+    }
+    const gridWalk = await walk(staff.adminMembershipId, tokens.labAdmin, 3);
+    expect(gridWalk.length).toBeGreaterThanOrEqual(5);
+
+    const inicio: string[] = [];
+    let cursor: string | null = null;
+    for (let guard = 0; guard < 60; guard += 1) {
+      const url: string = `/v1/feed?limit=25${cursor === null ? '' : `&cursor=${encodeURIComponent(cursor)}`}`;
+      const page: FeedPage = await pageOf(await request(url, tokens.labAdmin), 'inicio');
+      for (const item of page.items) {
+        if (item.author.membershipId === staff.adminMembershipId) inicio.push(item.id);
+      }
+      cursor = page.nextCursor;
+      if (cursor === null) break;
+    }
+    expect(inicio).toEqual(gridWalk);
+  });
+
+  it('6. EP-006: an author with no visible post answers 200 { items: [], nextCursor: null } to an open viewer, never 404', async () => {
+    const res = await grid(people.other.membershipId, people.pfan.token, '&limit=24');
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ items: [], nextCursor: null });
   });
 });

@@ -3,7 +3,9 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   adminSql,
   api,
+  createSharedIdentity,
   HOSTS,
+  removeIdentitiesByPrefix,
   SEED_PASSWORD,
   signInAs,
   withSocialEnabled,
@@ -872,5 +874,120 @@ describe('the member post page — the detail query budget (09-05)', () => {
     const calls = await feedCalls();
     expect(calls).toBeGreaterThan(0);
     expect(calls).toBeLessThanOrEqual(FEED_DETAIL_STATEMENT_BUDGET);
+  });
+});
+
+/**
+ * 12.6-04 (GRID-04, D-909, T-12.6-26; EP-009 to EP-013) — `GET /v1/feed?authorId=` costs at most ONE statement against
+ * the feed tables, for a full page of 24, a page of one and an empty page; a refused read (the lock) costs ZERO because
+ * the target is resolved from `memberships` before any feed table is read. The budget REUSES `FEED_TABLES_PATTERN`,
+ * `feedCalls` (a SUM of `calls`, never a count of rows) and `FEED_LIST_STATEMENT_BUDGET` above, untouched.
+ *
+ * Fixture: the demo admin authored this file's 12 `Orcamento de consultas` posts, so its own grid is a real page; 14
+ * more organization posts make it at least 26, so a `limit=24` page is FULL and has a next cursor. The empty page and
+ * the refusal use two throwaway rede-lab members (`social` on for the span, put back).
+ */
+describe('GET /v1/feed?authorId= — the author grid list query budget (12.6-04)', () => {
+  const CAPTION = 'Orcamento grade ';
+  const SHARED = 'budget126';
+  let adminMembershipId = '';
+  const lab = { a: { token: '', membershipId: '' }, b: { token: '', membershipId: '' } };
+  let restoreSocial: () => Promise<void> = async () => {};
+  let demoTenantId = '';
+
+  const gridAs = (membershipId: string, bearer: string, host: string, extra = '') =>
+    api.request(`/v1/feed?authorId=${membershipId}${extra}`, {
+      headers: { authorization: `Bearer ${bearer}`, 'x-tenant-host': host },
+    });
+
+  beforeAll(async () => {
+    await removeIdentitiesByPrefix(SHARED);
+    await adminSql`delete from public.feed_posts where caption like ${`${CAPTION}%`}`;
+    const [tenant] = await adminSql<{ id: string }[]>`
+      select id::text as id from public.tenants where slug = 'rede-demo'`;
+    demoTenantId = tenant?.id ?? '';
+    const [admin] = await adminSql<{ id: string; user_id: string }[]>`
+      select m.id::text as id, m.user_id::text as user_id from public.memberships m
+        join public.users u on u.id = m.user_id
+       where m.tenant_id = ${demoTenantId}::uuid and u.email = 'admin@rede-demo.local'`;
+    adminMembershipId = admin?.id ?? '';
+    const base = Date.now() - 3_600_000;
+    for (let i = 0; i < 14; i++) {
+      await adminSql`
+        insert into public.feed_posts (tenant_id, author_user_id, caption, visibility, created_at)
+        values (${demoTenantId}::uuid, ${admin?.user_id ?? null}::uuid, ${`${CAPTION}${i}`}, 'tenant',
+                ${new Date(base - i * 1_000).toISOString()}::timestamptz)`;
+    }
+
+    restoreSocial = await withSocialEnabled('lab');
+    for (const key of ['a', 'b'] as const) {
+      const identity = await createSharedIdentity({
+        prefix: SHARED,
+        memberships: [{ host: 'lab' }],
+      });
+      lab[key].token = await signInAs(identity.email, identity.password);
+      const [row] = await adminSql<{ id: string }[]>`
+        select m.id::text as id from public.memberships m
+          join public.tenants t on t.id = m.tenant_id
+         where m.user_id = ${identity.userId}::uuid and t.slug = 'rede-lab'`;
+      lab[key].membershipId = row?.id ?? '';
+    }
+  });
+
+  afterAll(async () => {
+    await adminSql`delete from public.feed_posts where caption like ${`${CAPTION}%`}`;
+    await removeIdentitiesByPrefix(SHARED);
+    await restoreSocial();
+  });
+
+  it(`a full page of 24 costs at most ${FEED_LIST_STATEMENT_BUDGET} statement against the feed tables, floor above zero (EP-009, EP-013)`, async () => {
+    await adminSql`select pg_stat_statements_reset()`;
+    const res = await gridAs(adminMembershipId, adminToken, HOSTS.demo, '&limit=24');
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { items: unknown[]; nextCursor: string | null };
+    // Not vacuous: the page is FULL and another post exists, so 24 posts were hydrated by ONE statement.
+    expect(body.items.length).toBe(24);
+    expect(body.nextCursor).not.toBeNull();
+
+    const calls = await feedCalls();
+    expect(calls).toBeGreaterThan(0);
+    expect(calls).toBeLessThanOrEqual(FEED_LIST_STATEMENT_BUDGET);
+  });
+
+  it(`a page of one costs at most ${FEED_LIST_STATEMENT_BUDGET} statement, floor above zero (EP-009)`, async () => {
+    await adminSql`select pg_stat_statements_reset()`;
+    const res = await gridAs(adminMembershipId, adminToken, HOSTS.demo, '&limit=1');
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as { items: unknown[] }).items.length).toBe(1);
+
+    const calls = await feedCalls();
+    expect(calls).toBeGreaterThan(0);
+    expect(calls).toBeLessThanOrEqual(FEED_LIST_STATEMENT_BUDGET);
+  });
+
+  it(`an empty own grid still costs exactly ${FEED_LIST_STATEMENT_BUDGET} statement, the floor proving it was measured (EP-011)`, async () => {
+    await adminSql`select pg_stat_statements_reset()`;
+    const res = await gridAs(lab.a.membershipId, lab.a.token, HOSTS.lab, '&limit=24');
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ items: [], nextCursor: null });
+
+    const calls = await feedCalls();
+    expect(calls).toBeGreaterThan(0);
+    expect(calls).toBe(FEED_LIST_STATEMENT_BUDGET);
+  });
+
+  it('a refused read costs ZERO feed statements and an open read exactly one: the target resolution reads `memberships` only (EP-010)', async () => {
+    // lab.b does not follow lab.a: the lock.
+    await adminSql`select pg_stat_statements_reset()`;
+    const refused = await gridAs(lab.a.membershipId, lab.b.token, HOSTS.lab);
+    expect(refused.status).toBe(403);
+    expect(await feedCalls()).toBe(0);
+
+    // Positive control, same test: the open read of the author's own grid is measured above zero, so the 0 above is
+    // the refusal and not a pattern that matches nothing.
+    await adminSql`select pg_stat_statements_reset()`;
+    const open = await gridAs(lab.a.membershipId, lab.a.token, HOSTS.lab);
+    expect(open.status).toBe(200);
+    expect(await feedCalls()).toBe(FEED_LIST_STATEMENT_BUDGET);
   });
 });

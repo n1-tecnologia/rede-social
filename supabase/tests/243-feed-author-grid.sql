@@ -28,9 +28,24 @@ begin;
 --    negative has its POSITIVE CONTROL in tenant A's lane in the same block, so a fixture that failed globally could not
 --    make a refusal pass.
 --
+-- 4. THE FULL LIST STATEMENT'S PLAN PIN (GRID-05, D-901, D-903, D-907, D-909; T-12.6-26; plan 12.6-04). Block 2 pins the bare
+--    author lookup; this block pins the REAL statement `GET /v1/feed?authorId=` runs, in a MEMBER lane (`tests.as_tenant`,
+--    so the restrictive policies of `feed_posts` are in the plan): the feed projection's joins, `feedPage`'s base conditions,
+--    the literal author, the post page's visibility clause (with the social seam's SQL), the locked-community fragment
+--    (`NOT_LOCKED`, or `p.community_id is null` with `communities` off), the ready-or-not-video clause (absent for the
+--    author's own read), the keyset tail, `order by created_at desc, id desc limit 25`. The text is assembled by
+--    `pg_temp.grid_sql` and is the service's statement as `pg_stat_statements` shows it, with the bound parameters of an
+--    unnamed prepared statement (custom plan) written as the literals they carry. The volume fixture is MIXED on purpose
+--    (the 09-04 lesson, 130-reels): a third of the prolific author's posts are `followers`, a tenth are `video`, so the
+--    visibility and video clauses are real filters, and the plan must still name the index, show no sequential scan of
+--    `feed_posts` and no Sort of the page (`Sort Key: p.created_at`; the media lateral's own `json_agg ... order by` prints
+--    Sort nodes of its own, which a bare `Sort` match would trip on), in four shapes: the default read (communities on, another viewer), with the keyset
+--    predicate, with `communities` off, and the author reading their own grid. If a measured plan ever misses the index the
+--    assertions are NOT loosened: the statement shape or the index is fixed (05.3-01).
+--
 -- Fixture ids use the `24300000-…` prefix, tenants `pgtap-author-grid` and `pgtap-author-grid-b`. Like its siblings, this
 -- file ROLLS BACK.
-select plan(27);
+select plan(42);
 
 -- ── fixture (as the migration role) ────────────────────────────────────────────────────────────
 select tests.tenant('pgtap-author-grid', 'Grade do autor', '24300000-0000-4000-8000-000000000001');
@@ -232,6 +247,172 @@ select is((select count(*)::int from public.memberships
             where id = current_setting('tests.author_membership_id')::uuid), 1,
   '3: positive control: tenant A''s lane reads the author''s membership by membership id');
 reset role;
+
+-- ── 4. the real list statement's plan pin, in a member lane ─────────────────────────────────────
+-- a MIXED volume: a third of the prolific author's posts are followers-only and a tenth are video posts (no ready asset),
+-- so the post page's visibility clause and the ready-or-not-video clause are real filters; `other` follows the author and
+-- `social` is on, so the statement returns rows in `other`'s lane.
+-- (the claims of block 3's last lane are cleared first: the member-update guard trigger reads them even as the owner)
+select set_config('request.jwt.claims', '', true);
+insert into public.tenant_modules (tenant_id, module_key, enabled)
+values ('24300000-0000-4000-8000-000000000001', 'social', true)
+on conflict (tenant_id, module_key) do update set enabled = true;
+insert into public.social_follows (tenant_id, follower_user_id, followee_user_id)
+values ('24300000-0000-4000-8000-000000000001', '24300000-0000-4000-8000-000000000004',
+        '24300000-0000-4000-8000-000000000003');
+update public.feed_posts set visibility = 'followers'
+ where tenant_id = '24300000-0000-4000-8000-000000000001'
+   and author_user_id = '24300000-0000-4000-8000-000000000003'
+   and right(id::text, 1) in ('0', '1', '2', '3', '4', '5');
+update public.feed_posts set media_kind = 'video'
+ where tenant_id = '24300000-0000-4000-8000-000000000001'
+   and author_user_id = '24300000-0000-4000-8000-000000000003'
+   and right(id::text, 1) = 'a';
+analyze public.feed_posts;
+-- the join estimate of the real statement (the author's `memberships` row and its profile, joined to the posts) reads the
+-- statistics of those two tables too; without a fresh analyze they carry whatever autovacuum last saw, and the choice between
+-- the index-ordered page and a bitmap scan plus a sort flipped from one run to the next (measured 2026-11-27). The analyze
+-- rolls back with the file.
+analyze public.memberships;
+analyze public.member_profiles;
+
+-- the statement text, one builder (owner context: temp functions are not callable from the lane)
+create or replace function pg_temp.grid_sql(
+  p_viewer uuid, p_author uuid, p_communities boolean, p_viewer_is_author boolean, p_keyset boolean
+) returns text
+language plpgsql as $$
+begin
+  return $q$
+    select p.id,
+           to_char(p.created_at at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as created_at,
+           to_char(p.edited_at at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as edited_at,
+           p.caption, p.community_id, c.name as community_name, c.slug as community_slug,
+           (select app.community_buyer_scope()) -> p.community_id::text as buyer_scope,
+           p.like_count, p.comment_count, (pl.id is not null) as viewer_liked,
+           p.author_user_id, p.visibility, p.media_kind, pm.media,
+           lp.status as link_preview_status, lp.url as link_preview_url, lp.title as link_preview_title,
+           lp.description as link_preview_description, lp.site_name as link_preview_site_name,
+           lp.provider as link_preview_provider, lp.image_asset_id as link_preview_image_asset_id,
+           ms.id as membership_id, mp.display_name, mp.avatar_asset_id, ms.role as author_role
+      from feed_posts p
+      join memberships ms on ms.user_id = p.author_user_id
+      join member_profiles mp on mp.membership_id = ms.id
+      left join feed_likes pl on pl.post_id = p.id and pl.user_id = $q$ || quote_literal(p_viewer::text) || $q$::uuid
+      left join feed_link_previews lp on lp.id = p.link_preview_id
+      left join public.communities c on c.id = p.community_id and c.tenant_id = p.tenant_id
+      left join lateral (
+        select coalesce(
+                 json_agg(
+                   json_build_object('assetId', m.media_asset_id, 'kind', m.kind, 'position', m.position,
+                                     'status', a.status, 'width', a.width, 'height', a.height, 'mime', a.mime,
+                                     'bytes', a.bytes, 'filename', a.filename, 'variantWidths', a.variant_widths)
+                   order by (m.kind = 'file'), m.position),
+                 '[]'::json) as media
+          from feed_post_media m
+          join media_assets a on a.id = m.media_asset_id
+         where m.post_id = p.id
+      ) pm on true
+     where p.deleted_at is null and c.deleted_at is null
+       and not app.is_blocked_by_viewer(p.author_user_id)
+       and p.author_user_id = $q$ || quote_literal(p_author::text) || $q$::uuid
+       $q$ || case when p_communities
+                   then $q$and (p.community_id is null or p.community_id <> all (coalesce((select app.community_locked_ids()), '{}'::uuid[])))$q$
+                   else $q$and p.community_id is null$q$ end || $q$
+       and (p.visibility = 'tenant' or p.visibility = 'community'
+            or (p.visibility = 'followers' and (select app.social_enabled())
+                and p.author_user_id = any (coalesce((select app.social_visible_author_ids()), '{}'::uuid[]))))
+       $q$ || case when p_viewer_is_author then ''
+                   else $q$and (p.media_kind <> 'video' or exists (
+                          select 1 from feed_post_media vm join media_assets va on va.id = vm.media_asset_id
+                           where vm.post_id = p.id and vm.kind = 'video' and va.status = 'ready'))$q$ end || $q$
+       $q$ || case when p_keyset
+                   then $q$and (p.created_at, p.id) < (now() - interval '1000 minutes', 'ffffffff-ffff-4fff-8fff-ffffffffffff'::uuid)$q$
+                   else '' end || $q$
+     order by p.created_at desc, p.id desc
+     limit 25$q$;
+end
+$$;
+select set_config('tests.grid_default',
+  pg_temp.grid_sql('24300000-0000-4000-8000-000000000004', '24300000-0000-4000-8000-000000000003', true, false, false), true);
+select set_config('tests.grid_keyset',
+  pg_temp.grid_sql('24300000-0000-4000-8000-000000000004', '24300000-0000-4000-8000-000000000003', true, false, true), true);
+select set_config('tests.grid_off',
+  pg_temp.grid_sql('24300000-0000-4000-8000-000000000004', '24300000-0000-4000-8000-000000000003', false, false, false), true);
+select set_config('tests.grid_own',
+  pg_temp.grid_sql('24300000-0000-4000-8000-000000000003', '24300000-0000-4000-8000-000000000003', true, true, false), true);
+
+-- the member lane: `other` reads the author's grid (RLS on, the restrictive policies in the plan); the plans are captured
+-- in TEXT format inside DO blocks and the lane's own row counts are read as positive controls
+select tests.as_tenant('24300000-0000-4000-8000-000000000001', '24300000-0000-4000-8000-000000000004');
+do $$
+declare
+  v_name text;
+  v_plan text;
+  v_line text;
+  v_rows int;
+begin
+  foreach v_name in array array['grid_default', 'grid_keyset', 'grid_off'] loop
+    v_plan := '';
+    for v_line in execute 'explain (costs off) ' || current_setting('tests.' || v_name) loop
+      v_plan := v_plan || v_line || E'\n';
+    end loop;
+    perform set_config('tests.plan_' || v_name, v_plan, true);
+  end loop;
+  execute 'select count(*) from (' || current_setting('tests.grid_default') || ') q' into v_rows;
+  perform set_config('tests.rows_grid_default', v_rows::text, true);
+  execute 'select count(*) from (' || current_setting('tests.grid_keyset') || ') q' into v_rows;
+  perform set_config('tests.rows_grid_keyset', v_rows::text, true);
+end
+$$;
+reset role;
+-- the author reads their own grid (their own lane)
+select tests.as_tenant('24300000-0000-4000-8000-000000000001', '24300000-0000-4000-8000-000000000003');
+do $$
+declare
+  v_plan text := '';
+  v_line text;
+  v_rows int;
+begin
+  for v_line in execute 'explain (costs off) ' || current_setting('tests.grid_own') loop
+    v_plan := v_plan || v_line || E'\n';
+  end loop;
+  perform set_config('tests.plan_grid_own', v_plan, true);
+  execute 'select count(*) from (' || current_setting('tests.grid_own') || ') q' into v_rows;
+  perform set_config('tests.rows_grid_own', v_rows::text, true);
+end
+$$;
+reset role;
+
+select is(current_setting('tests.rows_grid_default')::int, 25,
+  '4: positive control: in a member lane the real list statement returns a full page of 25 (the mixed fixture does not empty it)');
+select matches(current_setting('tests.plan_grid_default'), 'feed_posts_tenant_author_created_idx',
+  '4: the real list statement (communities on, another viewer) plans through feed_posts_tenant_author_created_idx BY NAME');
+select doesnt_match(current_setting('tests.plan_grid_default'), 'Seq Scan on feed_posts',
+  '4: …with no sequential scan of feed_posts');
+select doesnt_match(current_setting('tests.plan_grid_default'), 'Sort Key: p\.created_at',
+  '4: …and no Sort of the page (`Sort Key: p.created_at`): the index delivers the order, the page reads 25 entries');
+select matches(current_setting('tests.plan_grid_default'), 'Sort Key: \(\(m\.kind',
+  '4: …the only Sort nodes the text plan prints are the media lateral''s `json_agg ... order by`, so the check above is not vacuous');
+select is(current_setting('tests.rows_grid_keyset')::int, 25,
+  '4: positive control: the keyset page of the real statement is a full page of 25 too');
+select matches(current_setting('tests.plan_grid_keyset'), 'feed_posts_tenant_author_created_idx',
+  '4: the real list statement with the keyset predicate plans through the same index BY NAME');
+select doesnt_match(current_setting('tests.plan_grid_keyset'), 'Seq Scan on feed_posts',
+  '4: …with no sequential scan of feed_posts');
+select doesnt_match(current_setting('tests.plan_grid_keyset'), 'Sort Key: p\.created_at',
+  '4: …and no Sort of the page');
+select matches(current_setting('tests.plan_grid_off'), 'feed_posts_tenant_author_created_idx',
+  '4: the real list statement with `communities` off (`p.community_id is null` in place of the locked-community fragment) plans through the index BY NAME');
+select doesnt_match(current_setting('tests.plan_grid_off'), 'Seq Scan on feed_posts',
+  '4: …with no sequential scan of feed_posts');
+select doesnt_match(current_setting('tests.plan_grid_off'), 'Sort Key: p\.created_at',
+  '4: …and no Sort of the page');
+select matches(current_setting('tests.plan_grid_own'), 'feed_posts_tenant_author_created_idx',
+  '4: the author reading their OWN grid (no ready-or-not-video clause) plans through the index BY NAME');
+select doesnt_match(current_setting('tests.plan_grid_own'), 'Seq Scan on feed_posts',
+  '4: …with no sequential scan of feed_posts');
+select doesnt_match(current_setting('tests.plan_grid_own'), 'Sort Key: p\.created_at',
+  '4: …and no Sort of the page');
 
 select * from finish();
 rollback;
