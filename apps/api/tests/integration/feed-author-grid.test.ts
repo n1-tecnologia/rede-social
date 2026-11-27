@@ -1,6 +1,11 @@
 import { sqlClient } from '@rede-social/core/db';
 import { moduleFlags } from '@rede-social/core/server/modules/flags-cache';
-import { type FeedPage, type FeedPost, feedPageSchema } from '@rede-social/module-feed/contracts';
+import {
+  type FeedPage,
+  type FeedPost,
+  feedAuthorCountSchema,
+  feedPageSchema,
+} from '@rede-social/module-feed/contracts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   adminSql,
@@ -51,7 +56,17 @@ const people: Record<
   | 'pfan'
   | 'stat'
   | 'tie'
-  | 'micro',
+  | 'micro'
+  | 'cnt'
+  | 'cfan'
+  | 'cstr'
+  | 'czero'
+  | 'cone'
+  | 'cmany'
+  | 'csz'
+  | 'cvol'
+  | 'cmix'
+  | 'cbuy',
   Person
 > = {
   author: blank('author'),
@@ -73,6 +88,18 @@ const people: Record<
   stat: blank('stat'),
   tie: blank('tie'),
   micro: blank('micro'),
+  // plan 12.6-05: the count's author (three posts, one a processing video), its follower, a stranger, authors with zero,
+  // one and many posts, the size ladder's author, the volume author, the mixed author and the entitled reader.
+  cnt: blank('cnt'),
+  cfan: blank('cfan'),
+  cstr: blank('cstr'),
+  czero: blank('czero'),
+  cone: blank('cone'),
+  cmany: blank('cmany'),
+  csz: blank('csz'),
+  cvol: blank('cvol'),
+  cmix: blank('cmix'),
+  cbuy: blank('cbuy'),
 };
 const tokens = { labAdmin: '', labSupport: '', demoMember: '' };
 const staff = { adminUserId: '', adminMembershipId: '', supportMembershipId: '' };
@@ -1400,5 +1427,39 @@ describe('author grid paging', () => {
     const res = await grid(people.other.membershipId, people.pfan.token, '&limit=24');
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ items: [], nextCursor: null });
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Plan 12.6-05: the count of the grid (GRID-14, GRID-15; D-902, D-910): `GET /v1/feed/authors/{membershipId}/count`.
+// ---------------------------------------------------------------------------------------------------------------------
+
+/** `GET /v1/feed/authors/{membershipId}/count` as `token`, on the lab host unless told otherwise. */
+const countRoute = (membershipId: string, token: string, extra = '', host = HOSTS.lab) =>
+  request(`/v1/feed/authors/${membershipId}/count${extra}`, token, {}, host);
+
+/** The parsed `{ count }` of a 200, through the published contract. */
+async function countOf(res: Response, label: string): Promise<number> {
+  expect(res.status, `${label} -> ${res.status}`).toBe(200);
+  return feedAuthorCountSchema.parse(await res.json()).count;
+}
+
+describe('author grid count tracer', () => {
+  it('1. D-910, GRID-14: the author’s count of their own grid is 3 (a processing video included) and equals the tiles a full walk returns', async () => {
+    const author = people.cnt;
+    await textPost(author.userId, `${PREFIX}cnt texto um`, hoursAgo(3));
+    await textPost(author.userId, `${PREFIX}cnt texto dois`, hoursAgo(2));
+    await videoPost({
+      authorUserId: author.userId,
+      caption: `${PREFIX}cnt vídeo processando`,
+      status: 'processing',
+      createdAt: hoursAgo(1),
+    });
+
+    const count = await countOf(await countRoute(author.membershipId, author.token), 'own count');
+    expect(count).toBe(3);
+    const walked = await walk(author.membershipId, author.token, 24);
+    expect(walked).toHaveLength(3);
+    expect(count).toBe(walked.length);
   });
 });

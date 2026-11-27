@@ -25,6 +25,7 @@ import type {
   CommentsQuery,
   CreateComment,
   CreatePost,
+  FeedAuthorCount,
   FeedComment,
   FeedCommentPage,
   FeedCommentThread,
@@ -916,6 +917,65 @@ function authorGridPredicate(a: {
          ${a.communitiesEnabled ? NOT_LOCKED : sql`and p.community_id is null`}
          and ${memberPostVisible(a.canModerate, true)}
          ${a.viewerIsAuthor ? sql`` : READY_OR_NOT_VIDEO}`;
+}
+
+/**
+ * `GET /v1/feed/authors/{membershipId}/count` (12.6, GRID-14, D-902, D-910) — HOW MANY posts the grid of
+ * `listAuthorFeed` holds for THIS viewer, taken live and exact, in ONE statement.
+ *
+ * Same decision table as the list (`resolveAuthorGrid`, which reads no feed table, so a locked viewer, a staff
+ * target and a miss learn no number and cost zero feed statements), then `count(*)::int` over the SAME
+ * `authorGridPredicate` plus the three base conditions `feedPage` carries (`p.deleted_at is null`,
+ * `c.deleted_at is null`, `NOT_BLOCKED_AUTHOR`), repeated here and never edited in `feedPage`: any change to those
+ * base conditions must be mirrored, which the 'count equals tiles walked' test per viewer kind guards.
+ *
+ * The `from` is slim on purpose: posts, the author's membership and the community left join. NO likes, link-preview,
+ * media lateral or member-profile join (`postProjection` would pay the media aggregate per row for a number that
+ * reads none of it); the projection's `member_profiles` join is an inner join on a row the
+ * `member_profiles_from_membership` trigger guarantees for every membership, so it cannot change the number.
+ * A maintained counter is rejected: the number depends on the viewer (follow graph, locked communities, video
+ * readiness, blocks), and a stored total would tell a stranger how many posts a person has.
+ */
+export async function countAuthorPosts(
+  ctx: RequestContext,
+  membershipId: string,
+  opts: { canModerate: boolean; canParticipate: boolean },
+): Promise<FeedAuthorCount> {
+  const target = await resolveAuthorGrid(ctx, membershipId, opts);
+  const communitiesEnabled = await moduleFlags.isEnabled(ctx, 'communities');
+  const rows = await withTenantTx(ctx, (tx) =>
+    tx.execute<{ n: number }>(sql`
+      select count(*)::int as n
+        from feed_posts p
+        join memberships ms on ms.user_id = p.author_user_id
+        left join public.communities c
+               on c.id = p.community_id and c.tenant_id = p.tenant_id
+       where p.deleted_at is null and c.deleted_at is null
+         ${NOT_BLOCKED_AUTHOR}
+         ${authorGridPredicate({
+           authorUserId: target.userId,
+           viewerIsAuthor: target.isSelf,
+           canModerate: opts.canModerate,
+           communitiesEnabled,
+         })}`),
+  );
+  const count = rows[0]?.n ?? 0;
+
+  // The SHAPE of the read: ids and booleans only. The number never reaches a log line.
+  log.info(
+    {
+      event: 'feed.author_count',
+      tenantId: ctx.tenantId,
+      userId: ctx.userId,
+      requestId: ctx.requestId,
+      membershipId,
+      self: target.isSelf,
+      canModerate: opts.canModerate,
+    },
+    'author posts counted',
+  );
+
+  return { count };
 }
 
 /**

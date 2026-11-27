@@ -112,6 +112,25 @@ export const feedQuerySchema = z
   .strict();
 export type FeedQuery = z.infer<typeof feedQuerySchema>;
 
+/**
+ * 12.6 (GRID-14, D-910): the path parameter of `GET /v1/feed/authors/{membershipId}/count`, the `author.membershipId`
+ * every post carries (the same id `authorId` takes on the list). A strict uuid: whitespace, braces and a non-ASCII digit
+ * are a 400 before anything is read.
+ */
+export const feedAuthorParamsSchema = z.object({ membershipId: z.uuid() });
+export type FeedAuthorParams = z.infer<typeof feedAuthorParamsSchema>;
+
+/**
+ * 12.6 (GRID-14, D-910): the posts count of a profile, the SIBLING read of the author grid. `count` is a LIVE exact
+ * `count(*)` taken at read time over the SAME predicate as the grid, so for every viewer it equals the number of tiles a
+ * full walk returns; it is never a stored counter, because the number depends on the viewer (the follow graph, the
+ * communities locked for that viewer, video readiness, blocks). It is its own route, not a key of the page, so the list
+ * request keeps one statement; `.strict()` so no other key ever rides it. Read in a quiescent state the two always agree;
+ * a post created between the two reads can make them differ by one for that instant only.
+ */
+export const feedAuthorCountSchema = z.object({ count: z.number().int().min(0) }).strict();
+export type FeedAuthorCount = z.infer<typeof feedAuthorCountSchema>;
+
 /* ── Media on a post (FEED-01, D-53) ───────────────────────────────────────────────────────────── */
 
 /**

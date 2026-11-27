@@ -17,6 +17,8 @@ import {
   createPostSchema,
   FEED_COMMUNITY_ISSUES,
   FEED_MEDIA_ISSUES,
+  feedAuthorCountSchema,
+  feedAuthorParamsSchema,
   feedPageSchema,
   feedPostSchema,
   feedQuerySchema,
@@ -26,6 +28,7 @@ import {
   videoCommunitiesSchema,
 } from '../contracts/index';
 import {
+  countAuthorPosts,
   createComment,
   createPost,
   deleteComment,
@@ -128,6 +131,31 @@ const videoCommunitiesRoute = createRoute({
       description:
         "The communities worth a Reels lane (D-117, D-119): this tenant's ACTIVE, not-removed communities holding at least one post whose video is `ready` — the same predicate `GET /v1/feed?media=video&communityId=` pages on, so every lane opens with at least one item. Ordered `position asc, last_activity_at desc, id desc` (D-76 and 2026-10-03, the Comunidades list's own order: the admin's order, then the activity), at most 50 rows. Takes no parameter.\n\nWhen the tenant does not have the `communities` module the answer is `{ items: [] }` — 200, never 404 — so the lane row simply hides (D-120).",
       content: { 'application/json': { schema: videoCommunitiesSchema } },
+    },
+  },
+});
+
+/**
+ * 12.6 (GRID-14, GRID-15, D-902, D-910): the posts count of a profile, a SIBLING of the author list so the list request
+ * keeps its one feed statement. It runs the list's own decision table first, so the refusals are the list's byte for byte.
+ */
+const authorCountRoute = createRoute({
+  method: 'get',
+  path: '/authors/{membershipId}/count',
+  request: { params: feedAuthorParamsSchema, query: z.object({}).strict() },
+  responses: {
+    200: {
+      description:
+        "How many posts the caller would walk on that member's grid (`GET /v1/feed?authorId=`): a LIVE exact count taken at read time over the same predicate as the grid, never a stored counter and never an estimate. For a given caller it equals the number of tiles a full walk returns, in a quiescent state; a post created between the two reads can make them differ by one for that instant only. It depends on who asks (follows, locked communities, video readiness, blocks), so two viewers can read different numbers for the same member. An author with no visible post answers `{ count: 0 }`, never 404. The route takes no query key (any key is a 400).",
+      content: { 'application/json': { schema: feedAuthorCountSchema } },
+    },
+    403: {
+      description:
+        "The same refusals as the grid, in the same order: a caller who holds neither `social.participate` nor `moderation.manage` (a support user, D-475) is a bare 403; a member the caller does not follow (and who is not the caller, and the caller is no moderator) is 403 with `details` EXACTLY `{ access: 'follow_required' }` (D-902), and no number appears in any refused answer.",
+    },
+    404: {
+      description:
+        'The same bare 404 as the grid for an unknown id, another tenant’s, a blocked or removed member and an `admin_tenant` or `support_tenant` membership that is not the caller’s own; 404 `MODULE_DISABLED` for a member target while `social` is off.',
     },
   },
 });
@@ -488,6 +516,20 @@ export const feedRoutes = feed
   .openapi(videoCommunitiesRoute, async (c) =>
     c.json(await listVideoCommunities(c.get('ctx')), 200),
   )
+  .openapi(authorCountRoute, async (c) => {
+    const { membershipId } = c.req.valid('param');
+    const ctx = c.get('ctx');
+    // Read once, BEFORE the service opens its transaction (the comment-removal rule, T-08-08), exactly as the
+    // author branch of the list does.
+    const granted = await permissionsForRequest(ctx);
+    return c.json(
+      await countAuthorPosts(ctx, membershipId, {
+        canModerate: granted.includes('moderation.manage'),
+        canParticipate: granted.includes('social.participate'),
+      }),
+      200,
+    );
+  })
   .openapi(getPostRoute, async (c) => {
     const { postId } = c.req.valid('param');
     const ctx = c.get('ctx');

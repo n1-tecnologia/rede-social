@@ -6,6 +6,8 @@ import {
   FEED_MAX_PAGE_SIZE,
   FEED_MEDIA_ISSUES,
   FEED_MEMBER_ISSUES,
+  feedAuthorCountSchema,
+  feedAuthorParamsSchema,
   feedPageSchema,
   feedPostSchema,
   feedQuerySchema,
@@ -282,5 +284,47 @@ describe('feedQuerySchema.authorId (GRID-02)', () => {
     expect(FEED_GRID_PAGE_SIZE % 3).toBe(0);
     expect(FEED_GRID_PAGE_SIZE).toBeLessThan(FEED_MAX_PAGE_SIZE);
     expect(feedQuerySchema.safeParse({ limit: String(FEED_GRID_PAGE_SIZE) }).success).toBe(true);
+  });
+});
+
+/**
+ * 12.6 (GRID-14, D-910): the count is a sibling read with its own strict envelope; the page and the post carry no count key.
+ */
+describe('feedAuthorCountSchema and feedAuthorParamsSchema (GRID-14)', () => {
+  it('1. { count } parses for 0, a small number and a number past ten thousand', () => {
+    for (const count of [0, 3, 24, 25, 12_345]) {
+      const parsed = feedAuthorCountSchema.safeParse({ count });
+      expect(parsed.success).toBe(true);
+      expect(parsed.success && parsed.data.count).toBe(count);
+    }
+  });
+
+  it('2. a negative count, a float, a string and a missing count are refusals', () => {
+    expect(feedAuthorCountSchema.safeParse({ count: -1 }).success).toBe(false);
+    expect(feedAuthorCountSchema.safeParse({ count: 1.5 }).success).toBe(false);
+    expect(feedAuthorCountSchema.safeParse({ count: '3' }).success).toBe(false);
+    expect(feedAuthorCountSchema.safeParse({}).success).toBe(false);
+  });
+
+  it('3. the envelope is strict: an extra key fails', () => {
+    expect(feedAuthorCountSchema.safeParse({ count: 1, items: [] }).success).toBe(false);
+    expect(feedAuthorCountSchema.safeParse({ count: 1, total: 1 }).success).toBe(false);
+  });
+
+  it('4. the params are a strict uuid: whitespace, braces and a non-ASCII digit fail', () => {
+    expect(feedAuthorParamsSchema.safeParse({ membershipId: UUID }).success).toBe(true);
+    expect(feedAuthorParamsSchema.safeParse({ membershipId: '' }).success).toBe(false);
+    expect(feedAuthorParamsSchema.safeParse({ membershipId: ` ${UUID}` }).success).toBe(false);
+    expect(feedAuthorParamsSchema.safeParse({ membershipId: `{${UUID}}` }).success).toBe(false);
+    expect(
+      feedAuthorParamsSchema.safeParse({ membershipId: UUID.replace('1111-', '\u0661111-') })
+        .success,
+    ).toBe(false);
+  });
+
+  it('5. the page and the post schemas gained no count key (the count lives on its own route)', () => {
+    expect(feedPageSchema.safeParse({ items: [], nextCursor: null, count: 3 }).success).toBe(false);
+    expect(feedPostSchema.safeParse({ ...POST, count: 3 }).success).toBe(false);
+    expect(feedPageSchema.safeParse({ items: [], nextCursor: null }).success).toBe(true);
   });
 });
