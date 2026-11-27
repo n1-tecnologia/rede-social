@@ -1097,6 +1097,74 @@ export async function playbackTokens(ctx: Ctx, assetId: string): Promise<MediaPl
   };
 }
 
+/** The poster frame's width in pixels (12.6, D-905): a grid tile never needs more than this. */
+export const POSTER_WIDTH_PX = 640;
+/**
+ * The signed thumbnail token's life (seconds): one hour. The route answers `Cache-Control: private,
+ * max-age=1500`, so a browser-cached redirect always points at a token that is still valid.
+ */
+export const POSTER_TOKEN_TTL_SECONDS = 60 * 60;
+
+/**
+ * `GET /v1/media/{assetId}/poster` (12.6, GRID-18, D-905) — the provider's signed thumbnail of a
+ * READY video the caller may read, as a url for a `302`.
+ *
+ * It is behind exactly the gate playback has: the same tenant transaction asks the same
+ * `mediaAssetHidden` and `courseAssetHidden` seam, so a poster is never served for an asset whose
+ * playback would be a bare 404 (a followers-only reel for a stranger, a locked community's video, a
+ * lesson the caller cannot open). Every miss is ONE bare `404 NOT_FOUND`: an unknown id, another
+ * tenant's asset, a soft-deleted one, a hidden one, a non-video, a failed or rejected one and a
+ * video that is not `ready`. There is no 409 here, so a video still transcoding leaks nothing more
+ * than playback does.
+ *
+ * The url is a bearer credential: it is never persisted, never returned in JSON and never logged
+ * (the log line carries the asset id and the tenant only).
+ */
+export async function posterRedirect(ctx: Ctx, assetId: string): Promise<{ url: string }> {
+  const row = await withTenantTx(ctx, async (tx) => {
+    const [found] = await tx
+      .select({
+        kind: mediaAssets.kind,
+        status: mediaAssets.status,
+        playbackId: mediaAssets.playbackId,
+      })
+      .from(mediaAssets)
+      .where(eq(mediaAssets.id, assetId))
+      .limit(1);
+    if (!found) return found;
+    const [gate] = await tx.execute<{ hidden: boolean }>(
+      sql`select (${mediaAssetHidden(assetId)} or ${courseAssetHidden(assetId)}) as hidden`,
+    );
+    return gate?.hidden === false ? found : undefined;
+  });
+
+  if (row?.kind !== 'video' || row.status !== 'ready' || !row.playbackId) {
+    throw new ApiError(404, 'NOT_FOUND');
+  }
+
+  try {
+    return await videoProvider.signPoster(row.playbackId, {
+      expiresInSeconds: POSTER_TOKEN_TTL_SECONDS,
+      width: POSTER_WIDTH_PX,
+    });
+  } catch (error) {
+    log.error(
+      {
+        event: 'media.poster_token_failed',
+        tenantId: ctx.tenantId,
+        userId: ctx.userId,
+        requestId: ctx.requestId,
+        assetId,
+        provider: videoProvider.name,
+        // A `VideoProviderError` message carries a kind and a status and nothing else (T-03-41).
+        err: error instanceof Error ? error.message : String(error),
+      },
+      'the video provider refused to sign a poster',
+    );
+    throw new ApiError(500, 'INTERNAL');
+  }
+}
+
 /**
  * `GET /v1/media?kind=&purpose=&cursor=&limit=` (MEDIA-03) — one keyset page of the community's
  * assets, newest first.

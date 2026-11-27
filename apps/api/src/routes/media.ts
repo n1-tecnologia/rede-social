@@ -17,6 +17,7 @@ import {
   getAsset,
   listAssets,
   playbackTokens,
+  posterRedirect,
   serveVariant,
   startUpload,
 } from '@rede-social/core/server/media/service';
@@ -35,7 +36,7 @@ import { createOpenApiApp } from '../http/openapi';
  * `/{assetId}/{variant}` so the literal segment wins the match.
  *
  * REGISTRATION ORDER IS PART OF THE CONTRACT (Hono matches in declaration order): `GET /` and
- * `GET /{assetId}/playback` are declared before `GET /{assetId}/{variant}`, otherwise `playback`
+ * `GET /{assetId}/playback` and `GET /{assetId}/poster` are declared before `GET /{assetId}/{variant}`, otherwise `playback`
  * would be matched as a `{variant}` and answer a 400 from the variant regex instead of a token.
  * `GET /{assetId}` (quick-260929-ka5) sits right after the list: it is ONE segment, so it can never
  * shadow `/{assetId}/playback` or `/{assetId}/{variant}`. `/uploads` has no GET, so `GET /uploads`
@@ -106,6 +107,22 @@ const playbackRoute = createRoute({
     ),
     409: envelope(
       'CONFLICT { media: "not_ready" } — the caller OWN video is still transcoding. The only distinguishable refusal, and reachable only for an asset the caller provably owns',
+    ),
+  },
+});
+
+const posterRoute = createRoute({
+  method: 'get',
+  path: '/{assetId}/poster',
+  request: { params: assetParams },
+  responses: {
+    302: {
+      description:
+        'Location: the provider signed thumbnail of a READY video the caller may read (`https://image.mux.com/<playbackId>/thumbnail.jpg?token=<jwt>`; the size lives in the token claims, the url carries ONLY `token`). Cache-Control: private, max-age=1500, inside the one-hour token. Behind the same gate as playback (12.6, GRID-18, D-905)',
+    },
+    400: envelope('VALIDATION_FAILED — the id is not a uuid'),
+    404: envelope(
+      'NOT_FOUND — one identical bare body for every miss: unknown id, another community asset, soft-deleted, hidden from the caller (a followers-only reel, a locked community video, a locked lesson), not a video, failed, rejected, or a video that is not ready yet. Never a 409',
     ),
   },
 });
@@ -205,6 +222,18 @@ export const mediaRoutes = media
     // to whoever reads that cache (T-03-47).
     c.header('Cache-Control', 'no-store');
     return c.json(playback, 200);
+  })
+  // BEFORE `/{assetId}/{variant}` for the same reason as `playback` (12.6, T-12.6-10): the literal
+  // `poster` segment must not be swallowed as a `{variant}`.
+  .openapi(posterRoute, async (c) => {
+    const ctx = c.get('ctx');
+    const { assetId } = c.req.valid('param');
+    const { url } = await posterRedirect(ctx, assetId);
+    // Private: per-member, and the signed token must never reach a shared cache. 1500 s sits inside
+    // the token's hour, so a cached redirect never points at an expired token.
+    c.header('Cache-Control', 'private, max-age=1500');
+    c.header('Location', url);
+    return c.body(null, 302);
   })
   .openapi(startRoute, async (c) => {
     const ctx = c.get('ctx');

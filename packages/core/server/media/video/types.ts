@@ -145,6 +145,16 @@ export interface VideoProvider {
     playbackId: string,
     opts: { expiresInSeconds: number },
   ): Promise<VideoPlaybackTokens>;
+  /**
+   * The provider's signed THUMBNAIL url of a ready video (12.6, D-905, GRID-18): the poster frame the
+   * profile grid draws. The size option lives in the token claims, never in the url, so the returned
+   * url carries ONE query key, `token`. It is a bearer credential: the caller hands it to the browser
+   * as a `Location` and never stores, caches publicly, returns in JSON or logs it.
+   */
+  signPoster(
+    playbackId: string,
+    opts: { expiresInSeconds: number; width: number },
+  ): Promise<{ url: string }>;
   verifyWebhook(
     rawBody: string,
     headers: Record<string, string | undefined>,

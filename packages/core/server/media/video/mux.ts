@@ -179,6 +179,28 @@ export function createMuxVideoProvider(config: MuxVideoProviderConfig): VideoPro
       }
     },
 
+    async signPoster(
+      playbackId: string,
+      opts: { expiresInSeconds: number; width: number },
+    ): Promise<{ url: string }> {
+      try {
+        const tokens = await mux.jwt.signPlaybackId(playbackId, {
+          keyId: config.signingKeyId,
+          keySecret: config.signingKeyPrivate,
+          expiration: `${opts.expiresInSeconds}s`,
+          type: ['thumbnail'],
+        });
+        const token = asString(tokens['thumbnail-token']);
+        if (!token) throw new VideoProviderError('unavailable');
+        return {
+          url: `https://image.mux.com/${encodeURIComponent(playbackId)}/thumbnail.jpg?token=${encodeURIComponent(token)}`,
+        };
+      } catch (error) {
+        if (error instanceof VideoProviderError) throw error;
+        throw toProviderError(error);
+      }
+    },
+
     async verifyWebhook(
       rawBody: string,
       headers: Record<string, string | undefined>,

@@ -190,6 +190,18 @@ export function createFakeVideoProvider(): VideoProvider {
       };
     },
 
+    async signPoster(
+      playbackId: string,
+      opts: { expiresInSeconds: number; width: number },
+    ): Promise<{ url: string }> {
+      // The real image host shape with a fake token (12.6, D-905): outside production the host
+      // answers 404 and the grid tile degrades to its ground with the play chip, as specified.
+      const token = `fake-poster-token.${playbackId}.${opts.expiresInSeconds}.${opts.width}`;
+      return {
+        url: `https://image.mux.com/${encodeURIComponent(playbackId)}/thumbnail.jpg?token=${encodeURIComponent(token)}`,
+      };
+    },
+
     async verifyWebhook(
       rawBody: string,
       headers: Record<string, string | undefined>,
