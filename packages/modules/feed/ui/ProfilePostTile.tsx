@@ -63,7 +63,24 @@ export interface ProfilePostTileProps extends ProfilePostTileView {
 /** A tile is a third of the 680px column on a desktop (226px) and about a third of the screen on a phone. */
 const TILE_SIZES = '(min-width: 768px) 226px, 34vw';
 
-const BASE = 'relative block aspect-square overflow-hidden';
+/**
+ * The anchor: a square that crops, one tab stop, with the press and hover states of the contract
+ * (`active:opacity-80`, `hover:opacity-90` for pointer devices, no transition under reduced motion).
+ * The browser outline is off because the two-tone ring below replaces it.
+ */
+const BASE =
+  'group relative block aspect-square select-none overflow-hidden transition-opacity focus-visible:outline-none active:opacity-80 hover:opacity-90 motion-reduce:transition-none';
+
+/**
+ * The focus indicator (UI-D-905): a 2px white ring with a 2px black ring just inside it, so it reads
+ * at 3:1 or better on any photograph and on any brand colour (a single brand ring vanishes on the
+ * brand-coloured text tile, a white one on a white photograph). It is a LAYER over the content and not
+ * an inset shadow of the anchor: the photo is a positioned child painted over the anchor's own inset
+ * shadow, which is how sketch 027 found the ring was only visible on the text tile. Decorative and
+ * never a hit target.
+ */
+const FOCUS_RING =
+  'pointer-events-none absolute inset-0 opacity-0 shadow-[inset_0_0_0_2px_white,inset_0_0_0_4px_black] group-focus-visible:opacity-100';
 
 /** The ground each kind sits on: neutral for images, the shell's brand pair for text, fixed dark for the author-only tile. */
 const GROUND: Record<ProfilePostTileKind, string> = {
@@ -212,6 +229,7 @@ export function ProfilePostTile({
       className={`${BASE} ${GROUND[kind] ?? 'bg-bg-tertiary'}`}
     >
       {content}
+      <span aria-hidden data-testid="profile-post-tile-focus-ring" className={FOCUS_RING} />
     </a>
   );
 }

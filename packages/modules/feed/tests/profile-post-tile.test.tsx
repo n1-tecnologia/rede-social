@@ -274,3 +274,76 @@ describe('ProfilePostTile caption (D-906; UIC-20, UIC-27; EP-064)', () => {
     expect(anchor().textContent).toBe('see https://example.test/page now');
   });
 });
+
+describe('ProfilePostTile interaction (UI-D-905)', () => {
+  it('is one plain anchor with the host href and name, no tabindex and no nested interactive content', () => {
+    tile('text');
+    expect(anchor().tagName).toBe('A');
+    expect(anchor()).toHaveAttribute('href', '/post/post-text');
+    expect(anchor()).toHaveAttribute('aria-label', 'name-text');
+    expect(anchor()).not.toHaveAttribute('tabindex');
+    expect(anchor()).not.toHaveAttribute('data-prefetch');
+    expect(
+      anchor().querySelectorAll('a, button, input, select, textarea, [tabindex]'),
+    ).toHaveLength(0);
+  });
+
+  it('has the press state and the hover state, each with the reduced-motion guard', () => {
+    tile('photo');
+    expect(anchor()).toHaveClass(
+      'transition-opacity',
+      'active:opacity-80',
+      'hover:opacity-90',
+      'motion-reduce:transition-none',
+    );
+  });
+
+  it('draws the two-tone focus indicator as a layer over the content, shown on keyboard focus only', () => {
+    tile('photo');
+    expect(anchor()).toHaveClass('group', 'focus-visible:outline-none');
+    const ring = screen.getByTestId('profile-post-tile-focus-ring');
+    expect(ring).toHaveAttribute('aria-hidden', 'true');
+    expect(ring).toHaveClass(
+      'pointer-events-none',
+      'absolute',
+      'inset-0',
+      'opacity-0',
+      'group-focus-visible:opacity-100',
+    );
+    // a 2px white ring with a 2px black ring just inside it, by palette words and never a hex
+    expect(ring.className).toContain('shadow-[inset_0_0_0_2px_white,inset_0_0_0_4px_black]');
+    // the layer comes AFTER the image, so it paints over a positioned photo
+    expect(anchor().lastElementChild).toBe(ring);
+  });
+
+  it('has the focus layer on every kind, and no text inside it', () => {
+    for (const kind of [
+      'photo',
+      'carousel',
+      'video',
+      'text',
+      'file',
+      'processing',
+      'failed',
+    ] as const) {
+      tile(kind);
+      const ring = screen.getByTestId('profile-post-tile-focus-ring');
+      expect(ring.textContent).toBe('');
+      cleanup();
+    }
+  });
+
+  it('keeps every image undraggable and the tile unselectable', () => {
+    tile('carousel');
+    for (const image of anchor().querySelectorAll('img')) {
+      expect(image).toHaveAttribute('draggable', 'false');
+    }
+    expect(anchor()).toHaveClass('select-none');
+  });
+
+  it('crops a very tall or wide photo to the square (object-cover) and never takes its ratio', () => {
+    tile('photo');
+    expect(anchor()).toHaveClass('aspect-square', 'overflow-hidden');
+    expect(anchor().querySelector('img')).toHaveClass('object-cover');
+  });
+});

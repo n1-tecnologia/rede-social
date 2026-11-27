@@ -94,3 +94,90 @@ describe('ProfilePostGrid (tracer: a grid of photo tiles)', () => {
     expect(list).toBeEmptyDOMElement();
   });
 });
+
+function kindTile(kind: ProfilePostTileView['kind'], n: number): ProfilePostTileView {
+  return {
+    id: `post-${n}`,
+    href: `/post/post-${n}`,
+    name: `name-${n}`,
+    kind,
+    photo: kind === 'photo' || kind === 'carousel' ? photoTile(n).photo : null,
+    posterSrc:
+      kind === 'video' ? `/v1/media/0000000${n % 10}-0000-4000-8000-000000000001/poster` : null,
+    excerpt: kind === 'text' ? `caption-${n}` : '',
+  };
+}
+
+describe('ProfilePostGrid pages (UIC-14, UIC-16, UIC-24; EP-062 to EP-065)', () => {
+  it('a typical page of 24 tiles is eight rows of three, in the order given, with no overlay or text', () => {
+    const tiles = Array.from({ length: 24 }, (_, i) => photoTile(i + 1));
+    render(<Harness tiles={tiles} />);
+    const links = screen.getAllByRole('link');
+    expect(links).toHaveLength(24);
+    expect(links.map((a) => a.getAttribute('href'))).toEqual(tiles.map((t) => t.href));
+    // three columns: a grid-cols-3 list of 24 cells is eight rows
+    expect(24 / 3).toBe(8);
+    expect(screen.getByTestId('profile-post-grid')).toHaveClass('grid-cols-3');
+    // no counter, overlay or text: the only text in the list is none at all for photo tiles
+    expect(screen.getByTestId('profile-post-grid').textContent).toBe('');
+    expect(screen.queryAllByTestId('profile-post-tile-chip')).toHaveLength(0);
+  });
+
+  it('one or two tiles keep the same square cell and the fixed three-column grid, never auto-fit', () => {
+    for (const count of [1, 2]) {
+      const tiles = Array.from({ length: count }, (_, i) => photoTile(i + 1));
+      render(<Harness tiles={tiles} />);
+      const list = screen.getByTestId('profile-post-grid');
+      expect(list).toHaveClass('grid-cols-3');
+      expect(list.className).not.toMatch(/auto-fit|auto-fill/);
+      expect(screen.getAllByRole('link')).toHaveLength(count);
+      for (const link of screen.getAllByRole('link')) expect(link).toHaveClass('aspect-square');
+      cleanup();
+    }
+  });
+
+  it('a mixed page has seven distinct kinds, all the same square, text beside photos', () => {
+    const kinds = ['photo', 'carousel', 'video', 'text', 'file', 'processing', 'failed'] as const;
+    render(<Harness tiles={kinds.map((kind, i) => kindTile(kind, i + 1))} />);
+    const links = screen.getAllByRole('link');
+    expect(links.map((a) => a.getAttribute('data-kind'))).toEqual([...kinds]);
+    expect(new Set(links.map((a) => a.getAttribute('data-kind'))).size).toBe(7);
+    for (const link of links) expect(link).toHaveClass('aspect-square');
+  });
+
+  it('passes the two labels down to the author-only tiles', () => {
+    render(<Harness tiles={[kindTile('processing', 1), kindTile('failed', 2)]} />);
+    expect(screen.getByText('label-processing')).toBeInTheDocument();
+    expect(screen.getByText('label-failed')).toBeInTheDocument();
+  });
+
+  it('keeps the DOM order as the focus order: one tab stop per tile, no tabindex (A-UI-7)', () => {
+    const tiles = [photoTile(5), photoTile(2), photoTile(9), photoTile(1)];
+    render(<Harness tiles={tiles} />);
+    const links = screen.getAllByRole('link');
+    expect(links.map((a) => a.getAttribute('aria-label'))).toEqual(tiles.map((t) => t.name));
+    for (const link of links) expect(link).not.toHaveAttribute('tabindex');
+    // nothing but the anchors is focusable inside the list
+    const focusable = screen
+      .getByTestId('profile-post-grid')
+      .querySelectorAll('a, button, input, select, textarea, [tabindex]');
+    expect(focusable).toHaveLength(tiles.length);
+  });
+
+  it('never re-sorts or de-duplicates: a duplicated id draws both tiles, in place', () => {
+    const tiles = [photoTile(2), photoTile(1), photoTile(2)];
+    render(<Harness tiles={tiles} />);
+    expect(screen.getAllByRole('link').map((a) => a.getAttribute('href'))).toEqual([
+      '/post/post-2',
+      '/post/post-1',
+      '/post/post-2',
+    ]);
+  });
+
+  it('draws no framework link and no raw-HTML injection into the list', () => {
+    render(<Harness tiles={[kindTile('text', 1)]} />);
+    const list = screen.getByTestId('profile-post-grid');
+    expect(list.querySelectorAll('a')).toHaveLength(1);
+    expect(list.querySelector('[data-nextjs-link], [data-prefetch]')).toBeNull();
+  });
+});
