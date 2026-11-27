@@ -563,7 +563,7 @@ Added by Phase 12.6 planning (2026-11-27). A person's profile lists the posts th
 - [x] **GRID-17**: a viewer who blocked the author sees none of that author's posts and the count excludes them, and no response carries a "blocked me" signal *(D-725, T-11-03)*
 - [ ] **GRID-18**: `GET /v1/media/{assetId}/poster` answers 302 to a Mux thumbnail whose `Location` carries only a `token` query key, for a ready video the caller may read, and the same bare 404 as playback for an unknown, hidden, non-video or non-ready asset *(D-905)*
 - [ ] **GRID-19**: no payload carries a poster or image URL: the tile source is an asset id and the host derives `/v1/media/{assetId}/poster` or `/v1/media/{assetId}/w{width}` *(D-905, T-04-23)*
-- [ ] **GRID-20**: pure functions `tileKind`, `tileExcerpt` and `tileName` derive the eight kinds and the accessible name from the existing `FeedPost`, grapheme-safe at 120 characters *(D-905, D-906, UI-D-905)*
+- [x] **GRID-20**: pure functions `tileKind`, `tileExcerpt` and `tileName` derive the eight kinds and the accessible name from the existing `FeedPost`, grapheme-safe at 120 characters *(D-905, D-906, UI-D-905)*
 - [ ] **GRID-21**: `/perfil` and `/membros/[id]` render the grid in its own `Suspense` in the UI-SPEC order, and with `social` off a member's slot renders nothing and requests nothing *(D-899, D-900)*
 - [ ] **GRID-22**: the lock block "Siga para ver as publicações" with the Seguir control replaces the grid for a locked viewer, following refreshes the route and moves focus to the section heading *(D-902)*
 - [ ] **GRID-23**: the counts row gains a first "Publicações" cell (three cells, one for the admin), the `Lock` glyph behind the lock, and an older API (no count) leaves today's two cells *(D-910)*
@@ -1345,7 +1345,7 @@ Which phases cover which requirements. Updated during roadmap creation.
 | GRID-17 | Phase 12.6 | Complete |
 | GRID-18 | Phase 12.6 | Pending |
 | GRID-19 | Phase 12.6 | Pending |
-| GRID-20 | Phase 12.6 | Pending |
+| GRID-20 | Phase 12.6 | Complete |
 | GRID-21 | Phase 12.6 | Pending |
 | GRID-22 | Phase 12.6 | Pending |
 | GRID-23 | Phase 12.6 | Pending |
