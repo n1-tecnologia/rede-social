@@ -4,11 +4,11 @@ current_phase: 11
 current_phase_name: Rede Social - Direct Messages, Member Blocking and Reports
 current_plan: 28
 status: human_needed
-stopped_at: "Phase 12.6 CLOSED 2026-11-27 by developer closure (UAT 7/7 on his word, nothing proven by an agent; verification passed with acknowledged gaps; code review WR-01 open; Playwright spec, whole pgTAP, pnpm verify not run; ledger P1..P34 and the release are his); pointer back on Phase 11, nothing pushed"
-last_updated: "2026-11-27T23:23:34.799Z"
+stopped_at: "Phase 12.6 CLOSED 2026-11-27 by developer closure (UAT 7/7 on his word, nothing proven by an agent; verification passed with acknowledged gaps; code review WR-01 fixed by quick 261127-ufk (b5575e31); Playwright spec, whole pgTAP, pnpm verify not run; ledger P1..P34 and the release are his); pointer back on Phase 11, nothing pushed"
+last_updated: "2026-11-28T01:01:34.232Z"
 last_activity: 2026-11-27
 last_activity_desc: Phase 12.6 closed by developer closure; pointer moved back to Phase 11 by hand
-state_head: 0878c1f5da0cfff17e08b133fb9e773d40652eed
+state_head: b5575e31688c6dccc961a6040e50c8b02ccbb45d
 progress:
   total_phases: 37
   completed_phases: 1
@@ -32,8 +32,8 @@ Phase: 11 — Rede Social - Direct Messages, Member Blocking and Reports (28/28 
 Current Plan: 28
 Total Plans in Phase: 28
 Plan: 28 of 28
-Status: Waiting for the owner's closure word on Phase 11. Phase 12.6 is CLOSED (developer closure on his word, 2026-11-27; ledger P1..P34, the release, WR-01 of its review and the provisional sketch 027 approval are his); Phase 11.1 is CLOSED too
-Last activity: 2026-11-27 — Phase 12.6 closed by developer closure; pointer moved back to Phase 11 by hand
+Status: Waiting for the owner's closure word on Phase 11. Phase 12.6 is CLOSED (developer closure on his word, 2026-11-27; ledger P1..P34, the release and the provisional sketch 027 approval are his; WR-01 of its review is fixed by quick 261127-ufk, b5575e31); Phase 11.1 is CLOSED too
+Last activity: 2026-11-27 - Completed quick task 261127-ufk: Phase 12.6 WR-01 (a failed count read no longer hides the social block)
 
 Progress: [███████████████████░] 160/162 plans ([░░░░░░░░░░] 3%)
 
@@ -1330,6 +1330,7 @@ None yet.
 | 261118-eti | Mux Player bar on every feed post video (play/pause, time bar, speed, volume, fullscreen), bridged into the feed state | 2026-11-18 | 24d5a262 | — | [261118-eti-mux-player-bar-on-every-feed-post-video](./quick/261118-eti-mux-player-bar-on-every-feed-post-video/) |
 | 261118-glh | Oversize video now says too large (was the photo-prepare error) and the temporary post-video limits go to 8 GiB with a 3 h upload window | 2026-11-18 | 82894cd4 | — | [261118-glh-oversize-video-message-and-raise-the-tem](./quick/261118-glh-oversize-video-message-and-raise-the-tem/) |
 | 261118-mst | Chunked video direct-upload survives a multi-hour upload: UpChunk replaced by an in-repo resumable uploader (fresh slice per attempt, 32 MiB chunks, backoff, status-query resume, offline pause, stall watchdog); the blob-broken trigger is unknown and the real Mux status query is unverified | 2026-11-18 | e6b09771 | — | [261118-mst-resilient-chunked-video-direct-upload-re](./quick/261118-mst-resilient-chunked-video-direct-upload-re/) |
+| 261127-ufk | Phase 12.6 WR-01: a failed posts-count read drops only the Publicações cell, the social block (followers, Seguir, Enviar mensagem, Desbloquear) stays | 2026-11-27 | b5575e31 | complete | [261127-ufk-fase-12-6-wr-01-falha-na-contagem-de-pub](./quick/261127-ufk-fase-12-6-wr-01-falha-na-contagem-de-pub/) |
 
 ### Roadmap Evolution
 
