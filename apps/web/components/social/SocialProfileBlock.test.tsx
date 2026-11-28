@@ -6,8 +6,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 /**
  * 09-10 (D-467, D-468, FOLLOW-04, UI-D-501, UI-D-511, T-09-36): the profile's social block, against
  * the REAL pt-BR catalog. The claims: nothing renders and NOTHING IS READ unless the viewer holds
- * `social.participate`; a staff or off-module target renders nothing; a failed read shows the inline
- * error with a retry link to the same URL (never a bare staff look); a read that worked prints the
+ * `social.participate`; a staff or off-module target renders nothing; a failed SOCIAL read shows the
+ * inline error with a retry link to the same URL (never a bare staff look) while a failed COUNT read
+ * alone never does: it only drops the Publicações cell (12.6, WR-01); a read that worked prints the
  * counts as plain cells on another member's page and as links on `/perfil`; the DOM order is counts
  * then button (EP-44); a zero count reads "Seguidores" and one reads "Seguidor" (E06); and the
  * profile carries no post list, no "Minhas publicações", no "Mensagem" (PR-6).
@@ -349,15 +350,80 @@ describe('SocialProfileData - the posts cell (12.6, D-910)', () => {
     expect(container.textContent).not.toContain('Não foi possível');
   });
 
-  it('Q4 (UIC-13): a failed count read shows the shipped counts error row with its retry link', async () => {
-    getSocialProfile.mockResolvedValue(profile());
+  it('Q4 (WR-01): a failed count read drops the Publicações cell and the social block stays', async () => {
+    getSocialProfile.mockResolvedValue(profile({ canFollow: true, canMessage: true }));
     getAuthorCount.mockResolvedValue({ status: 'error' });
-    await renderData({ postsCount: true });
-    expect(screen.getByText('Não foi possível carregar os seguidores.')).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Tentar novamente' }).getAttribute('href')).toBe(
-      `/membros/${ID}`,
-    );
+    const { container } = await renderData({ postsCount: true, canChat: true });
+    expect(getAuthorCount).toHaveBeenCalledWith(ID);
+    expect(rowCells(container)).toEqual([
+      ['3', 'Seguidores'],
+      ['2', 'Seguindo'],
+    ]);
+    expect(screen.getByRole('button', { name: 'Seguir Marcos' })).toBeTruthy();
+    expect(
+      screen.getByRole('link', { name: 'Enviar mensagem para Marcos' }).getAttribute('href'),
+    ).toBe(`/conversas/com/${ID}`);
+    expect(container.textContent).not.toContain('Publicações');
+    // A failed read never draws a digit or the lock (D-902): no group cell at all.
+    expect(screen.queryByRole('group')).toBeNull();
+    expect(container.textContent).not.toContain('Não foi possível');
+    expect(screen.queryByRole('link', { name: 'Tentar novamente' })).toBeNull();
   });
+
+  it('Q4b (WR-01): a failed count read on a blocked target still leaves Desbloquear and the follower cells', async () => {
+    getSocialProfile.mockResolvedValue(
+      profile({ canFollow: false, canMessage: false, blockedByViewer: true }),
+    );
+    getAuthorCount.mockResolvedValue({ status: 'error' });
+    const { container } = await renderData({ postsCount: true, canChat: true });
+    expect(screen.getByRole('button', { name: 'Desbloquear Marcos' })).toBeTruthy();
+    expect(rowCells(container)).toEqual([
+      ['3', 'Seguidores'],
+      ['2', 'Seguindo'],
+    ]);
+    expect(container.textContent).not.toContain('Não foi possível');
+    expect(container.textContent).not.toContain('Publicações');
+  });
+
+  it('Q4c (WR-01): a failed count read on the own profile leaves the two list links', async () => {
+    getSocialProfile.mockResolvedValue(profile({ self: true }));
+    getAuthorCount.mockResolvedValue({ status: 'error' });
+    const { container } = await renderData({
+      mode: 'own',
+      retryHref: '/perfil',
+      postsCount: true,
+    });
+    expect(screen.getAllByRole('link').map((link) => link.getAttribute('href'))).toEqual([
+      '/perfil/seguidores',
+      '/perfil/seguindo',
+    ]);
+    expect(container.textContent).not.toContain('Publicações');
+    expect(container.textContent).not.toContain('Não foi possível');
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+
+  it.each([
+    ['ok', { status: 'ok', count: 12 }],
+    ['error', { status: 'error' }],
+    ['locked', { status: 'locked' }],
+    ['absent', { status: 'absent' }],
+  ])(
+    'Q8 (WR-01): a failed SOCIAL read keeps the error row and retry link whatever the count answered (%s)',
+    async (_label, countAnswer) => {
+      getSocialProfile.mockResolvedValue({ status: 'error' });
+      getAuthorCount.mockResolvedValue(countAnswer);
+      const { container } = await renderData({ postsCount: true, canChat: true });
+      expect(screen.getByText('Não foi possível carregar os seguidores.')).toBeTruthy();
+      expect(screen.getByRole('link', { name: 'Tentar novamente' }).getAttribute('href')).toBe(
+        `/membros/${ID}`,
+      );
+      expect(screen.queryByRole('button')).toBeNull();
+      expect(screen.queryByRole('link', { name: /Enviar mensagem/ })).toBeNull();
+      expect(container.textContent).not.toContain('Publicações');
+      expect(container.textContent).not.toContain('Seguidores');
+      expect(screen.queryByRole('group')).toBeNull();
+    },
+  );
 
   it('Q5 (EP-058): the two reads start together, neither waits for the other', async () => {
     const order: string[] = [];

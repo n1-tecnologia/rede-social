@@ -21,6 +21,7 @@ export interface SocialProfileBlockProps {
   /**
    * 12.6 (D-910): the host expects the counts row's "Publicações" cell, so the posts count is read in
    * parallel with the social read and the skeleton draws three cells. Absent (or false): today's row.
+   * A failed count read also leaves today's two-cell row (12.6 WR-01).
    */
   postsCount?: boolean;
 }
@@ -90,9 +91,11 @@ export async function SocialProfileData({
   // A staff target, a blocked one, the module off: the profile is exactly D-45's.
   if (result.status === 'not-eligible') return null;
 
-  // The base profile has rendered; only this slot failed, and it says so (never a bare staff look). A
-  // failed COUNT read is the same row (planner decision 4); an `absent` one (an older API) is no error.
-  if (result.status === 'error' || postsResult?.status === 'error') {
+  // The base profile has rendered; only this slot failed, and it says so (never a bare staff look). Only
+  // the SOCIAL read decides this row: a failed COUNT read is treated like an `absent` one (an older API),
+  // the Publicações cell is simply not drawn and the follower cells and the follow zone stay (12.6 WR-01,
+  // quick 261127-ufk). `getAuthorCount` already logs its own failure.
+  if (result.status === 'error') {
     return (
       <div className="flex flex-col items-center gap-3 border-y border-border px-4 py-4 text-center">
         <p className="text-sm font-normal text-danger">{t('counts.error')}</p>
