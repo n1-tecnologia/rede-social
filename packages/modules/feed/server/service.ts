@@ -49,6 +49,7 @@ import {
   COMMENT_THREAD_REPLIES_CAP,
   FEED_MAX_ATTACHMENTS,
   FEED_MAX_IMAGES,
+  FEED_MAX_PAGE_SIZE,
   FEED_MAX_PINNED_POSTS,
   FEED_PIN_LIMIT_REACHED,
   FEED_UNFURL_QUEUE,
@@ -117,6 +118,13 @@ type FeedRow = {
   link_preview_site_name: string | null;
   link_preview_provider: LinkPreviewProvider | null;
   link_preview_image_asset_id: string | null;
+  /**
+   * 12.7 (D-913): selected ONLY by the author grid's first-page statement (`PIN_COLUMNS`). `toPost` reads it to emit
+   * `pinned: true`; every other statement leaves it undefined, so no other read carries the key.
+   */
+  pinned?: boolean;
+  /** 12.7: the pin moment as fixed-width ISO text, for ordering the pinned side only. It never reaches the wire. */
+  pinned_moment?: string | null;
 };
 
 /**
@@ -373,6 +381,9 @@ const toPost = (
   canManage: row.author_user_id === viewerUserId,
   ...reportRiders(row.author_user_id, row.author_role, viewerUserId, viewerIsMember),
   mediaKind: row.media_kind,
+  // 12.7 (D-913, PIN-15): emitted ONLY on the pinned items of page 1 of the author grid (the one statement that selects
+  // `PIN_COLUMNS`), as the literal `true`, never `false` and never the timestamp. Every other read leaves it absent.
+  ...(row.pinned === true ? { pinned: true as const } : {}),
   // `coalesce(..., '[]'::json)` inside the lateral means the array is always present; the `?? []`
   // guards only the `left join` miss (a post row with no lateral match cannot happen, but a future
   // projection that drops the join would otherwise crash the map rather than render no media).
@@ -485,6 +496,15 @@ const MEMBER_COMMUNITY_VISIBLE = sql`
  */
 const NOT_BLOCKED_AUTHOR = sql`and not app.is_blocked_by_viewer(p.author_user_id)`;
 
+/**
+ * 12.7 (Pitfall 5): the three BASE conditions every feed page carries (a live post, a live community or none, the
+ * author not blocked by the viewer), written ONCE and used by `feedPage` and by `authorGridFirstPage`, so the
+ * cursor pages and the first page can never disagree about what is listable. `countAuthorPosts` keeps its own copy
+ * on purpose (its docblock names the 'count equals tiles walked' tests as the guard).
+ */
+const PAGE_BASE = sql`p.deleted_at is null and c.deleted_at is null
+         ${NOT_BLOCKED_AUTHOR}`;
+
 const NOT_LOCKED = sql`and (p.community_id is null or p.community_id <> all (${LOCKED_COMMUNITY_IDS}))`;
 
 /**
@@ -570,8 +590,7 @@ async function feedPage(
   const rows = await withTenantTx(ctx, (tx) =>
     tx.execute<FeedRow>(sql`
       ${postProjection(ctx.userId)}
-       where p.deleted_at is null and c.deleted_at is null
-         ${NOT_BLOCKED_AUTHOR}
+       where ${PAGE_BASE}
          ${predicate}
          and (
            ${afterAt}::timestamptz is null
@@ -1006,14 +1025,94 @@ export async function countAuthorPosts(
   return { count };
 }
 
+/** Byte order, newest first, for the fixed-width ISO text and the lowercase uuid text (never a locale compare). */
+const descending = (a: string, b: string): number => (a === b ? 0 : a < b ? 1 : -1);
+
+/**
+ * 12.7: the two extra columns of the first-page statement, ending in a comma like `getPost`'s extra column. `pinned` is
+ * the flag `toPost` turns into the key; `pinned_moment` orders the pinned side in the service and never leaves it.
+ */
+const PIN_COLUMNS = sql`
+           (p.pinned_at is not null) as pinned,
+           to_char(p.pinned_at at time zone 'utc', ${ISO_MICROSECONDS}) as pinned_moment,`;
+
+/**
+ * 12.7 (D-918, D-920, D-921; PIN-11 to PIN-15): the first page of an author's grid, pinned posts first, in ONE statement.
+ *
+ * Two parenthesised, individually ordered branches joined by `union all` (which needs no equality operator on the `json`
+ * media column, unlike `union distinct`), both built from `postProjection` plus `PAGE_BASE` plus the SAME `predicate`
+ * text, so the viewer gate is identical in both: a pinned post the viewer cannot open is absent from branch A and,
+ * being pinned, from branch B, so the page is filled from the rest with no gap and no sign that it is pinned (D-920).
+ *   - branch A: `p.pinned_at is not null`, `pinned_at desc, id desc`, capped at `FEED_MAX_PAGE_SIZE` and NOT at
+ *     `FEED_MAX_PINNED_POSTS`: a fourth listed pin can exist when access to a community returns (plan 12.7-02), and
+ *     clamping would drop it from both branches and make the count route disagree with a full walk;
+ *   - branch B: `p.pinned_at is null`, the feed's own `(created_at desc, id desc)` keyset, over-fetched by one.
+ * The service never relies on the output order of `union all`: it partitions by the pinned flag and sorts each side on
+ * the fixed-width ISO text. With `k` visible pinned rows the page takes `max(limit - k, 1)` rest rows, so a page holds
+ * `limit` items whenever it can; a `limit` below `k` (direct API callers only) returns every pinned post plus ONE rest
+ * row, never skipping or repeating. The cursor is the feed's own `{ v, n, id }` cut from the last INCLUDED rest row, so
+ * every later page is the unchanged `feedPage` plus `and p.pinned_at is null`.
+ */
+async function authorGridFirstPage(
+  ctx: RequestContext,
+  query: FeedQuery,
+  predicate: ReturnType<typeof sql>,
+): Promise<FeedPage> {
+  const rows = await withTenantTx(ctx, (tx) =>
+    tx.execute<FeedRow>(sql`
+      (${postProjection(ctx.userId, PIN_COLUMNS)}
+        where ${PAGE_BASE}
+          ${predicate}
+          and p.pinned_at is not null
+        order by p.pinned_at desc, p.id desc
+        limit ${sql.raw(String(FEED_MAX_PAGE_SIZE))})
+      union all
+      (${postProjection(ctx.userId, PIN_COLUMNS)}
+        where ${PAGE_BASE}
+          ${predicate}
+          and p.pinned_at is null
+        order by p.created_at desc, p.id desc
+        limit ${query.limit + 1})`),
+  );
+
+  // Partition and sort here: the output order of `union all` is not a contract.
+  const pinned = rows
+    .filter((row) => row.pinned === true)
+    .sort(
+      (a, b) => descending(a.pinned_moment ?? '', b.pinned_moment ?? '') || descending(a.id, b.id),
+    );
+  const rest = rows
+    .filter((row) => row.pinned !== true)
+    .sort((a, b) => descending(a.created_at, b.created_at) || descending(a.id, b.id));
+
+  const restTake = Math.max(query.limit - pinned.length, 1);
+  const restPage = rest.slice(0, restTake);
+  const last = restPage[restPage.length - 1];
+  const nextCursor =
+    rest.length > restTake && last ? encodeCursor({ n: last.created_at, id: last.id }) : null;
+
+  return {
+    items: [...pinned, ...restPage].map((row) =>
+      toPost(row, ctx.userId, false, ctx.role === 'member'),
+    ),
+    nextCursor,
+  };
+}
+
 /**
  * `GET /v1/feed?authorId=<membershipId>` (12.6, GRID-01, D-898, D-909) — one author's posts that THIS viewer may
- * open, newest first, 24 per page when the web asks for `FEED_GRID_PAGE_SIZE`.
+ * open, 24 per page when the web asks for `FEED_GRID_PAGE_SIZE`.
  *
  * The `listCommunityFeed` shape: the target is resolved FIRST (`resolveAuthorGrid`, one statement that reads no
- * feed table, and which throws the whole decision table), then the UNCHANGED `feedPage` runs with
- * `authorGridPredicate`. One ordering expression, one cursor envelope and one projection with the feed, and the
- * list stays at ONE statement against the feed tables. The grid has no moderation menu, so no `removal` rides it.
+ * feed table, and which throws the whole decision table), then ONE statement against the feed tables.
+ *
+ * 12.7 (D-918, D-921) the ORDER: page 1 (no cursor, or a cursor `decodeCursor` degrades to none) is
+ * `authorGridFirstPage`: the author's pinned posts first, most recently pinned first, then the rest newest first, and the
+ * pinned items carry `pinned: true`. Every later page is the UNCHANGED `feedPage` over the rest, with
+ * `and p.pinned_at is null` appended, on the unchanged opaque cursor, so a full walk returns each visible post once. The
+ * pinned branch is capped at the page cap and not at 3, and a `limit` below the pinned count returns every pinned post
+ * plus one rest row. One cursor envelope and one projection with the feed; ONE statement per page. The grid has no
+ * moderation menu, so no `removal` rides it.
  */
 export async function listAuthorFeed(
   ctx: RequestContext,
@@ -1023,17 +1122,18 @@ export async function listAuthorFeed(
   if (query.authorId === undefined) throw new ApiError(404, 'NOT_FOUND');
   const target = await resolveAuthorGrid(ctx, query.authorId, opts);
   const communitiesEnabled = await moduleFlags.isEnabled(ctx, 'communities');
-  const page = await feedPage(
-    ctx,
-    query,
-    authorGridPredicate({
-      authorUserId: target.userId,
-      viewerIsAuthor: target.isSelf,
-      canModerate: opts.canModerate,
-      communitiesEnabled,
-    }),
-    { canModerate: false },
-  );
+  const predicate = authorGridPredicate({
+    authorUserId: target.userId,
+    viewerIsAuthor: target.isSelf,
+    canModerate: opts.canModerate,
+    communitiesEnabled,
+  });
+  const page =
+    decodeCursor(query.cursor) === null
+      ? await authorGridFirstPage(ctx, query, predicate)
+      : await feedPage(ctx, query, sql`${predicate} and p.pinned_at is null`, {
+          canModerate: false,
+        });
 
   // The SHAPE of the read: ids, counts and booleans. A caption is member content and never reaches a log line.
   log.info(

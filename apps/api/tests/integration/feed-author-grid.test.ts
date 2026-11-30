@@ -37,6 +37,9 @@ type Envelope = { error: { code: string; message?: string; details?: Record<stri
 
 const PREFIX = 'Teste 12.6 ';
 const SHARED = 'grid126';
+// plan 12.7-03: the pinned describes use their own caption and identity prefixes, swept beside the 12.6 ones.
+const PIN_PREFIX = 'Teste 12.7-03 ';
+const PIN_SHARED = 'grid127';
 
 type Person = { label: string; email: string; token: string; userId: string; membershipId: string };
 
@@ -144,13 +147,13 @@ async function pageOf(res: Response, label: string): Promise<FeedPage> {
 const VIDEO_FILENAME = 'grid-12-6.mp4';
 
 async function sweep(): Promise<void> {
-  await adminSql`delete from public.feed_posts where caption like ${`${PREFIX}%`}`;
+  await adminSql`delete from public.feed_posts where caption like ${`${PREFIX}%`} or caption like ${`${PIN_PREFIX}%`}`;
   await adminSql`delete from public.media_assets where filename = ${VIDEO_FILENAME}`;
   const products = adminSql`select id from public.store_products where name like ${`${PREFIX}%`}`;
   await adminSql`delete from public.store_entitlements where product_id in (${products})`;
   await adminSql`delete from public.store_orders where product_id in (${products})`;
   await adminSql`delete from public.store_products where name like ${`${PREFIX}%`}`;
-  await adminSql`delete from public.communities where name like ${`${PREFIX}%`}`;
+  await adminSql`delete from public.communities where name like ${`${PREFIX}%`} or name like ${`${PIN_PREFIX}%`}`;
 }
 
 async function makePerson(label: keyof typeof people): Promise<void> {
@@ -173,6 +176,7 @@ beforeAll(async () => {
   if (!SEED_PASSWORD) throw new Error('SEED_PASSWORD is required (same value as `pnpm db:seed`)');
   restoreSocialLab = await withSocialEnabled('lab');
   await removeIdentitiesByPrefix(SHARED);
+  await removeIdentitiesByPrefix(PIN_SHARED);
   await sweep();
   const [lab] = await adminSql<
     { id: string }[]
@@ -198,6 +202,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await sweep();
   await removeIdentitiesByPrefix(SHARED);
+  await removeIdentitiesByPrefix(PIN_SHARED);
   await restoreSocialLab();
   moduleFlags.invalidate(labTenantId);
   await adminSql.end();
@@ -2012,5 +2017,117 @@ describe('author grid count equals tiles walked', () => {
     expect(first.items).toHaveLength(24);
     expect(Object.keys(first).sort()).toEqual(['items', 'nextCursor']);
     await adminSql`delete from public.feed_posts where author_user_id = ${people.cvol.userId}::uuid`;
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Plan 12.7-03: the order of the grid with pins (PIN-11 to PIN-15; D-913, D-918, D-920, D-921): pinned first, then the rest.
+// ---------------------------------------------------------------------------------------------------------------------
+
+/** A throwaway lab member for the pinned describes (their own identity prefix, swept with the others). */
+async function makePinPerson(label: string): Promise<Person> {
+  const identity = await createSharedIdentity({
+    prefix: PIN_SHARED,
+    memberships: [{ host: 'lab', displayName: `${PIN_PREFIX}${label}` }],
+  });
+  const [row] = await adminSql<{ id: string }[]>`
+    select id::text as id from public.memberships
+     where tenant_id = ${labTenantId}::uuid and user_id = ${identity.userId}::uuid`;
+  if (!row) throw new Error(`no lab membership for ${label}`);
+  return {
+    label,
+    email: identity.email,
+    userId: identity.userId,
+    token: await signInAs(identity.email, SEED_PASSWORD),
+    membershipId: row.id,
+  };
+}
+
+/**
+ * `count` live followers-audience posts of `authorUserId`, `g` minutes apart (g = 1 is the newest), starting `offsetHours`
+ * ago, caption `${PIN_PREFIX}${tag} ${g}`. Returns the ids NEWEST FIRST.
+ */
+async function pinPosts(
+  authorUserId: string,
+  count: number,
+  tag: string,
+  offsetHours = 2,
+): Promise<string[]> {
+  const rows = await adminSql<{ id: string }[]>`
+    insert into public.feed_posts (tenant_id, author_user_id, caption, visibility, created_at)
+    select ${labTenantId}::uuid, ${authorUserId}::uuid, ${`${PIN_PREFIX}${tag} `} || g, 'followers',
+           now() - (g * interval '1 minute') - (${offsetHours}::int * interval '1 hour')
+      from generate_series(1, ${count}::int) g
+    returning id::text as id`;
+  // The insert does not promise an order: read the ids back by the stored instant, newest first.
+  const ordered = await adminSql<{ id: string }[]>`
+    select id::text as id from public.feed_posts
+     where id in ${adminSql(rows.map((row) => row.id))}
+     order by created_at desc, id desc`;
+  return ordered.map((row) => row.id);
+}
+
+/** Pins `postId` through the real route as `token` and asserts the 200. */
+async function pinVia(token: string, postId: string): Promise<void> {
+  const res = await request(`/v1/feed/posts/${postId}/pin`, token, { method: 'PUT' });
+  expect(res.status, `pin ${postId} -> ${await res.clone().text()}`).toBe(200);
+}
+
+/** Sets the stored pin moment straight through the owner connection, `secondsAgo` before now (a later pin = fewer seconds). */
+const pinRaw = (postId: string, secondsAgo: number) =>
+  adminSql`
+    update public.feed_posts set pinned_at = now() - (${secondsAgo}::int * interval '1 second')
+     where id = ${postId}::uuid`;
+
+describe('author grid pinned tracer', () => {
+  it('1. D-918, D-921, PIN-11, PIN-12, PIN-15: two pins of thirty posts read first (the later pin first) on a page of 24, and the cursor continues with no repeat', async () => {
+    const author = await makePinPerson('tracer author');
+    const fan = await makePinPerson('tracer fan');
+    expect((await follow(fan, author)).status).toBe(200);
+    const all = await pinPosts(author.userId, 30, 'trilha');
+    // The chronological ids: all[0] is the newest. Pin an old one first, then a middle one: the later pin reads first.
+    const firstPin = all[27] ?? '';
+    const secondPin = all[14] ?? '';
+    await pinVia(author.token, firstPin);
+    await pinVia(author.token, secondPin);
+
+    const rest = all.filter((id) => id !== firstPin && id !== secondPin);
+    const page1 = await pageOf(
+      await grid(author.membershipId, fan.token, '&limit=24'),
+      'follower page 1',
+    );
+    expect(page1.items).toHaveLength(24);
+    expect(ids(page1.items).slice(0, 2)).toEqual([secondPin, firstPin]);
+    expect(ids(page1.items).slice(2)).toEqual(rest.slice(0, 22));
+    expect(page1.items[0]?.pinned).toBe(true);
+    expect(page1.items[1]?.pinned).toBe(true);
+    for (const item of page1.items.slice(2)) expect('pinned' in item).toBe(false);
+    expect(page1.nextCursor).not.toBeNull();
+    // The pin moment never leaves the server.
+    expect(JSON.stringify(page1)).not.toContain('pinned_at');
+    expect(JSON.stringify(page1)).not.toContain('pinnedAt');
+    expect(JSON.stringify(page1)).not.toContain('pinned_moment');
+
+    const page2 = await pageOf(
+      await grid(
+        author.membershipId,
+        fan.token,
+        `&limit=24&cursor=${encodeURIComponent(page1.nextCursor ?? '')}`,
+      ),
+      'follower page 2',
+    );
+    expect(ids(page2.items)).toEqual(rest.slice(22));
+    expect(page2.items).toHaveLength(6);
+    expect(page2.nextCursor).toBeNull();
+    for (const item of page2.items) expect('pinned' in item).toBe(false);
+    expect([...ids(page1.items), ...ids(page2.items)].sort()).toEqual([...all].sort());
+
+    // The author reads the identical first page.
+    const own = await pageOf(
+      await grid(author.membershipId, author.token, '&limit=24'),
+      'author page 1',
+    );
+    expect(ids(own.items)).toEqual(ids(page1.items));
+    expect(own.nextCursor).toBe(page1.nextCursor);
   });
 });
