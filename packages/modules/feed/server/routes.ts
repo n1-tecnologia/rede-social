@@ -20,6 +20,7 @@ import {
   feedAuthorCountSchema,
   feedAuthorParamsSchema,
   feedPageSchema,
+  feedPinResultSchema,
   feedPostSchema,
   feedQuerySchema,
   likeResultSchema,
@@ -42,6 +43,7 @@ import {
   listFeed,
   listReplies,
   listVideoCommunities,
+  setPostPinned,
   softDeletePost,
   unlikeComment,
   unlikePost,
@@ -267,6 +269,48 @@ const deletePostRoute = createRoute({
         "Not this author's post (an organization post stays author-only, even for a second admin), a member post of a blocked or removed author, unknown, another tenant's, `social` off, or ALREADY removed — one bare code for all of them, which is what makes a repeat delete a no-op with no second event and no second log row.",
     },
   },
+});
+
+/**
+ * 12.7 (PIN-04..PIN-10, D-912, D-914, D-924): pin and unpin ONE post of the caller's own on their profile grid.
+ * Same guard chain as the edit and delete routes: the permission says "this role may manage posts" (a `member` holds
+ * it only while `social` is effective), the AUTHORSHIP is in the service's statement. Idempotent both ways: a repeat
+ * answers 200 and moves nothing. No body is read, and there is no conflict status in this file.
+ */
+const pinResponses = (verb: string) =>
+  ({
+    200: {
+      description: `The state the post is in after ${verb}, \`{ pinned }\`. Idempotent: asking for the state the post is already in answers 200 and writes nothing, so a repeat never moves the stored pin moment (that moment never leaves the server).`,
+      content: { 'application/json': { schema: feedPinResultSchema } },
+    },
+    400: {
+      description:
+        "`VALIDATION_FAILED`, a NEW pin when the author already holds the limit (3, `FEED_MAX_PINNED_POSTS`): `details` is exactly `{ pin: 'limit_reached', limit: 3 }`, nothing changes and nothing is unpinned. Reached only after the target proved to be the caller's own pinnable post, so it is no existence oracle. Only a pin can answer it.",
+    },
+    403: {
+      description:
+        'The caller does not hold `feed.post.manage` in this tenant: a support user, or a member while `social` is off.',
+    },
+    404: {
+      description:
+        "ONE bare code with no `details` for every other miss: not this author's post (a second admin, an admin or a moderator on a member's post, a follower), unknown, another tenant's, deleted, not on the author's own grid, or, for a NEW pin only, not pinnable (a video still processing or failed, a post of a community locked for the author, a community post while `communities` is off). An unpin is allowed whenever the post is pinned.",
+    },
+  }) as const;
+
+const pinPostRoute = createRoute({
+  method: 'put',
+  path: '/posts/{postId}/pin',
+  middleware: [requirePermission('feed.post.manage')] as const,
+  request: { params: postIdParam },
+  responses: pinResponses('the pin'),
+});
+
+const unpinPostRoute = createRoute({
+  method: 'delete',
+  path: '/posts/{postId}/pin',
+  middleware: [requirePermission('feed.post.manage')] as const,
+  request: { params: postIdParam },
+  responses: pinResponses('the unpin'),
 });
 
 /* ── Interactions (FEED-04, FEED-05, FEED-06) ─────────────────────────────────────────────────── */
@@ -552,6 +596,15 @@ export const feedRoutes = feed
     // `moderation.manage`, and which posts is the service's statement (T-04-54 stays for organization posts).
     await softDeletePost(ctx, postId, { canModerate: await canModerate(ctx) });
     return c.json({ deleted: true } as const, 200);
+  })
+  // 12.7 (D-924): no body, no `canModerate` read: the author predicate is in the statement, not a permission.
+  .openapi(pinPostRoute, async (c) => {
+    const { postId } = c.req.valid('param');
+    return c.json(await setPostPinned(c.get('ctx'), postId, true), 200);
+  })
+  .openapi(unpinPostRoute, async (c) => {
+    const { postId } = c.req.valid('param');
+    return c.json(await setPostPinned(c.get('ctx'), postId, false), 200);
   })
   // 09-05 (D-469, T-08-08): `canModerate` is read BEFORE each service opens its transaction, so a
   // moderator passes the same member-post predicate here as on the detail read and in Explorar.

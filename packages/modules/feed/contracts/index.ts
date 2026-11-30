@@ -32,6 +32,17 @@ export const FEED_MAX_PAGE_SIZE = 25;
 export const FEED_GRID_PAGE_SIZE = 24;
 
 /**
+ * 12.7 (D-915): how many posts one author may keep pinned at the top of their own profile grid. The SERVER's
+ * constant: raising it is a code change and lowering it would strand authors who already hold more. The web never
+ * hard-codes it and reads the number from the typed refusal (`details.limit`), so the notice always prints the
+ * number the server enforces.
+ */
+export const FEED_MAX_PINNED_POSTS = 3;
+
+/** 12.7 (D-916): the `details.pin` code of the refusal a fourth pin gets (`VALIDATION_FAILED`, `details = { pin, limit }`). */
+export const FEED_PIN_LIMIT_REACHED = 'limit_reached';
+
+/**
  * The longest cursor this endpoint will look at. The envelope (`@rede-social/core/server/paging`) is a
  * base64url JSON object carrying an ISO timestamp and a uuid, so 512 characters is already generous;
  * the bound exists so a megabyte of "cursor" is refused before it is decoded.
@@ -130,6 +141,14 @@ export type FeedAuthorParams = z.infer<typeof feedAuthorParamsSchema>;
  */
 export const feedAuthorCountSchema = z.object({ count: z.number().int().min(0) }).strict();
 export type FeedAuthorCount = z.infer<typeof feedAuthorCountSchema>;
+
+/**
+ * 12.7 (D-924, PIN-04, PIN-05): the answer of `PUT` and `DELETE /v1/feed/posts/{postId}/pin`, the state the post is in
+ * after the call. Idempotent: a repeat answers the same body and moves nothing. `.strict()` so no other key (above all
+ * the stored pin moment, which never leaves the server) ever rides it.
+ */
+export const feedPinResultSchema = z.object({ pinned: z.boolean() }).strict();
+export type FeedPinResult = z.infer<typeof feedPinResultSchema>;
 
 /* ── Media on a post (FEED-01, D-53) ───────────────────────────────────────────────────────────── */
 
@@ -668,6 +687,21 @@ export const feedPostSchema = z
      * older web never meets the key during the deploy window.
      */
     removal: z.enum(['moderation']).optional(),
+    /**
+     * 12.7 (D-911, D-924, PIN-15): this post is pinned at the top of its author's profile grid. Emitted ONLY as `true`,
+     * ABSENT otherwise: never `false`, never `null`, never required. OPTIONAL ON PURPOSE (the 08.2 Pitfall 10 rule,
+     * restated): the schema is `.strict()` and the already-deployed web parses with it, which is why the release
+     * order is web before API (D-925). The pin moment itself never leaves the server.
+     */
+    pinned: z.literal(true).optional(),
+    /**
+     * 12.7 (D-912, PIN-15, PIN-16): the viewer may pin or unpin THIS post, the server's own predicate (the author, a
+     * live post the author's grid lists, ready video; or already pinned, so it can be unpinned). Emitted ONLY as
+     * `true`, ABSENT for everyone else, never `false`, never `null`, never required. It is NOT `canManage`: a second
+     * admin holds `feed.post.manage` and still cannot pin a colleague's post, so the web gates the menu row on this
+     * key and never on a role.
+     */
+    canPin: z.literal(true).optional(),
   })
   .strict();
 export type FeedPost = z.infer<typeof feedPostSchema>;

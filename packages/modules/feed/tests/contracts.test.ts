@@ -4,11 +4,14 @@ import {
   FEED_COMMUNITY_ISSUES,
   FEED_GRID_PAGE_SIZE,
   FEED_MAX_PAGE_SIZE,
+  FEED_MAX_PINNED_POSTS,
   FEED_MEDIA_ISSUES,
   FEED_MEMBER_ISSUES,
+  FEED_PIN_LIMIT_REACHED,
   feedAuthorCountSchema,
   feedAuthorParamsSchema,
   feedPageSchema,
+  feedPinResultSchema,
   feedPostSchema,
   feedQuerySchema,
   postCommunitySchema,
@@ -326,5 +329,46 @@ describe('feedAuthorCountSchema and feedAuthorParamsSchema (GRID-14)', () => {
     expect(feedPageSchema.safeParse({ items: [], nextCursor: null, count: 3 }).success).toBe(false);
     expect(feedPostSchema.safeParse({ ...POST, count: 3 }).success).toBe(false);
     expect(feedPageSchema.safeParse({ items: [], nextCursor: null }).success).toBe(true);
+  });
+});
+
+/**
+ * 12.7 (D-911, D-912, D-915, D-924; PIN-15): the pin keys of a post are OPTIONAL and emitted only as `true`, so the
+ * already-deployed web, which parses `feedPostSchema` strictly, never meets a required or a falsy key.
+ */
+describe('feedPostSchema.pinned and canPin, feedPinResultSchema (PIN-15, D-924)', () => {
+  it('1. a post with pinned true and canPin true parses and keeps both', () => {
+    const parsed = feedPostSchema.safeParse({ ...POST, pinned: true, canPin: true });
+    expect(parsed.success).toBe(true);
+    expect(parsed.success && parsed.data.pinned).toBe(true);
+    expect(parsed.success && parsed.data.canPin).toBe(true);
+  });
+
+  it('2. either key false or null is refused: the keys are true or absent, never falsy', () => {
+    expect(feedPostSchema.safeParse({ ...POST, pinned: false }).success).toBe(false);
+    expect(feedPostSchema.safeParse({ ...POST, pinned: null }).success).toBe(false);
+    expect(feedPostSchema.safeParse({ ...POST, canPin: false }).success).toBe(false);
+    expect(feedPostSchema.safeParse({ ...POST, canPin: null }).success).toBe(false);
+  });
+
+  it('3. a post without the keys parses unchanged and leaves them undefined', () => {
+    const parsed = feedPostSchema.safeParse(POST);
+    expect(parsed.success).toBe(true);
+    expect(parsed.success && parsed.data.pinned).toBeUndefined();
+    expect(parsed.success && parsed.data.canPin).toBeUndefined();
+  });
+
+  it('4. feedPinResultSchema accepts both states and refuses an extra key', () => {
+    expect(feedPinResultSchema.safeParse({ pinned: true }).success).toBe(true);
+    expect(feedPinResultSchema.safeParse({ pinned: false }).success).toBe(true);
+    expect(feedPinResultSchema.safeParse({ pinned: true, pinnedAt: 'x' }).success).toBe(false);
+    expect(feedPinResultSchema.safeParse({}).success).toBe(false);
+    expect(feedPinResultSchema.safeParse({ pinned: null }).success).toBe(false);
+  });
+
+  it('5. the limit is 3, under the feed maximum, and the refusal code is limit_reached', () => {
+    expect(FEED_MAX_PINNED_POSTS).toBe(3);
+    expect(FEED_MAX_PINNED_POSTS).toBeLessThan(FEED_MAX_PAGE_SIZE);
+    expect(FEED_PIN_LIMIT_REACHED).toBe('limit_reached');
   });
 });

@@ -32,6 +32,7 @@ import type {
   FeedFollowRequiredDetails,
   FeedMemberIssue,
   FeedPage,
+  FeedPinResult,
   FeedPost,
   FeedQuery,
   LikeResult,
@@ -48,6 +49,8 @@ import {
   COMMENT_THREAD_REPLIES_CAP,
   FEED_MAX_ATTACHMENTS,
   FEED_MAX_IMAGES,
+  FEED_MAX_PINNED_POSTS,
+  FEED_PIN_LIMIT_REACHED,
   FEED_UNFURL_QUEUE,
   FEED_VIDEO_COMMUNITIES_CAP,
   firstUrlIn,
@@ -917,6 +920,31 @@ function authorGridPredicate(a: {
          ${a.communitiesEnabled ? NOT_LOCKED : sql`and p.community_id is null`}
          and ${memberPostVisible(a.canModerate, true)}
          ${a.viewerIsAuthor ? sql`` : READY_OR_NOT_VIDEO}`;
+}
+
+/**
+ * 12.7 (D-912, D-917, PIN-16): "this post may receive a NEW pin from its author", the ONE definition shared by the pin
+ * write (`setPostPinned`) and by the post payload's `canPin` (plan 12.7-05), so the datum the web draws and the route
+ * that decides cannot drift. It is the author's own `authorGridPredicate` (the post is one their own grid lists:
+ * live, not in a community locked for them, not in a community while `communities` is off) PLUS the ready-or-not-video
+ * rule the author's grid waives, because a video still processing or failed is on the author's grid yet must not be
+ * pinned (D-907 shows it to nobody else, so pinning it would put an unplayable tile first for every viewer).
+ *
+ * Written as `(true <fragments>)` so the `and ...` fragments of the two helpers become one boolean expression that a
+ * `select` list can name. It is NOT `canManage` and not a role: the author predicate lives in the statement.
+ */
+function pinnableAsAuthor(a: {
+  authorUserId: string;
+  communitiesEnabled: boolean;
+}): ReturnType<typeof sql> {
+  return sql`(true
+         ${authorGridPredicate({
+           authorUserId: a.authorUserId,
+           viewerIsAuthor: true,
+           canModerate: false,
+           communitiesEnabled: a.communitiesEnabled,
+         })}
+         ${READY_OR_NOT_VIDEO})`;
 }
 
 /**
@@ -2108,6 +2136,129 @@ export function announcePostRemoved(
     },
     'post soft-deleted',
   );
+}
+
+/**
+ * `PUT` and `DELETE /v1/feed/posts/{postId}/pin` (12.7, PIN-04 to PIN-10, PIN-17; D-911 to D-917, D-924) — pin a post
+ * of the CALLER'S OWN at the top of their profile grid, or take it down again. Idempotent in both directions: asking
+ * for the state the post is already in answers 200 `{ pinned }` and writes nothing, so a repeat never moves the
+ * stored pin moment.
+ *
+ * **TWO PREDICATES, AND NEITHER IS A ROLE CHECK — the `updatePost` warning, restated.** `author_user_id = ctx.userId`
+ * and `deleted_at is null` sit in the locked select AND in the write. The route's `requirePermission('feed.post.manage')`
+ * only says "this role may manage posts"; a second `admin_tenant` holds it and must still not pin a colleague's post,
+ * and a moderator holds `moderation.manage` and must not pin a member's. Zero rows is ONE bare 404 with no `details`
+ * for every miss (someone else's post, unknown, another tenant's by RLS, deleted, not on the author's grid), so
+ * nobody can probe existence.
+ *
+ * **Lock, then count, then write, in ONE transaction** (the `assertWithinMemberLimit` shape of the communities
+ * module). `pg_advisory_xact_lock` is TRANSACTION-scoped on purpose: it is released at commit or rollback, so it is
+ * safe through the Supavisor transaction pooler and under `set local role authenticated`; a session-level lock would
+ * survive on a pooled connection and is forbidden. The key is tenant plus author, so two authors never block each
+ * other and N+1 parallel pins by one author leave exactly three.
+ *
+ * Order inside the transaction matters. (1) The lock. (2) The target, `for update of p`, returning whether it is
+ * pinned and whether it is pinnable. (3) The already-in-state answer, BEFORE the limit, so re-pinning at the limit
+ * still answers 200. (4) A NEW pin must be pinnable, else the same bare 404. (5) A NEW pin must fit under
+ * `FEED_MAX_PINNED_POSTS`, counted over what THE AUTHOR'S grid lists (D-917): a deleted post frees its slot with no
+ * job. The limit refusal is reached only after the target proved to be the caller's own pinnable post, so it is no
+ * existence oracle. (6) The write.
+ *
+ * A-UI-14, decided: a pinned post in a community later locked for its author is NOT pinnable, does NOT count (the count
+ * lists only what the author's grid lists), is not shown in the grid, and may still be unpinned here (the author can
+ * never open its page to do it, which is why it is not counted). A fourth listed pin may briefly exist when access
+ * returns; the grid does not clamp the pinned branch, so none vanishes.
+ *
+ * The write names the pin column ONLY: the edit marker is never touched (pinning must not show "editado"), no event
+ * is emitted (nothing consumes one) and no moderation row is written.
+ */
+export async function setPostPinned(
+  ctx: RequestContext,
+  postId: string,
+  pin: boolean,
+): Promise<FeedPinResult> {
+  // Read before the transaction opens (the one-connection rule). The route already answers 403 for a member while
+  // `social` is off, because the permission is not composed then; this is the defensive twin.
+  if (ctx.role === 'member' && !(await moduleFlags.isEnabled(ctx, 'social'))) {
+    throw new ApiError(404, 'MODULE_DISABLED');
+  }
+  const communitiesEnabled = await moduleFlags.isEnabled(ctx, 'communities');
+
+  const result = await withTenantTx(ctx, async (tx) => {
+    await tx.execute(sql`
+      select pg_advisory_xact_lock(
+        hashtextextended('feed:pin:' || ${ctx.tenantId}::text || ':' || ${ctx.userId}::text, 0))`);
+
+    const locked = await tx.execute<{ pinned: boolean; pinnable: boolean }>(sql`
+      select (p.pinned_at is not null) as pinned,
+             ((c.deleted_at is null) and ${pinnableAsAuthor({
+               authorUserId: ctx.userId,
+               communitiesEnabled,
+             })}) as pinnable
+        from feed_posts p
+        join memberships ms on ms.user_id = p.author_user_id
+        left join public.communities c
+               on c.id = p.community_id and c.tenant_id = p.tenant_id
+       where p.id = ${postId}::uuid
+         and p.author_user_id = ${ctx.userId}::uuid
+         and p.deleted_at is null
+       limit 1
+         for update of p`);
+    const target = locked[0];
+    if (!target) throw new ApiError(404, 'NOT_FOUND');
+
+    if (target.pinned === pin) return { pinned: pin };
+
+    if (pin) {
+      if (target.pinnable !== true) throw new ApiError(404, 'NOT_FOUND');
+
+      const held = await tx.execute<{ n: number }>(sql`
+        select count(*)::int as n
+          from feed_posts p
+          join memberships ms on ms.user_id = p.author_user_id
+          left join public.communities c
+                 on c.id = p.community_id and c.tenant_id = p.tenant_id
+         where p.pinned_at is not null and p.deleted_at is null and c.deleted_at is null
+           ${NOT_BLOCKED_AUTHOR}
+           ${authorGridPredicate({
+             authorUserId: ctx.userId,
+             viewerIsAuthor: true,
+             canModerate: false,
+             communitiesEnabled,
+           })}`);
+      if ((held[0]?.n ?? 0) >= FEED_MAX_PINNED_POSTS) {
+        throw new ApiError(400, 'VALIDATION_FAILED', {
+          pin: FEED_PIN_LIMIT_REACHED,
+          limit: FEED_MAX_PINNED_POSTS,
+        });
+      }
+    }
+
+    const written = await tx.execute<{ id: string }>(sql`
+      update feed_posts
+         set pinned_at = ${pin ? sql`clock_timestamp()` : sql`null`}
+       where id = ${postId}::uuid
+         and author_user_id = ${ctx.userId}::uuid
+         and deleted_at is null
+      returning id`);
+    if (!written[0]) throw new ApiError(404, 'NOT_FOUND');
+    return { pinned: pin };
+  });
+
+  // Ids and a boolean only, never a caption (T-12.7-12).
+  log.info(
+    {
+      event: pin ? 'feed.post.pinned' : 'feed.post.unpinned',
+      tenantId: ctx.tenantId,
+      userId: ctx.userId,
+      requestId: ctx.requestId,
+      postId,
+      pinned: result.pinned,
+    },
+    pin ? 'post pinned' : 'post unpinned',
+  );
+
+  return result;
 }
 
 /* ── Interactions: likes, comments, replies (FEED-04, FEED-05, FEED-06) ────────────────────────── */
