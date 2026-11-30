@@ -168,7 +168,8 @@ const getPostRoute = createRoute({
   request: { params: z.object({ postId: z.uuid() }) },
   responses: {
     200: {
-      description: 'One post',
+      description:
+        "One post. 12.7 (D-912, D-913, PIN-15, PIN-16): the post's AUTHOR's own read carries two optional keys, each present only as `true` and absent otherwise (never `false`, never `null`): `canPin` is the pin write's own predicate computed in the post's own statement (the author's own post that `PUT /v1/feed/posts/{postId}/pin` would accept, or one that is already pinned, so unpinning stays offered; never `canManage`, never a role) and `pinned` says the post is pinned. No other viewer's read gains a key, and the pin moment never leaves the server.",
       content: { 'application/json': { schema: feedPostSchema } },
     },
     403: {

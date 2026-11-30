@@ -115,6 +115,7 @@ pinned included, is one bare 404. The count lists only what the author's own gri
 frees its slot with no job; a pinned post in a community that later locks for its author is not
 pinnable, holds no slot and may still be unpinned (A-UI-14). Pinning writes its own column only: it never
 sets the edit marker, emits no event, writes no moderation row and imports nothing new from the kernel.
+The post page carries the datum (12.7-05, D-912): `GET /v1/feed/posts/{postId}` adds `canPin: true` (and `pinned: true` while pinned) for the post's AUTHOR only, computed in the post's own statement from `pinnableAsAuthor`, the very fragment the pin write builds its `pinnable` column from, so a post that carries `canPin` accepts the write and one that does not answers the bare 404; it stays true for a pinned post (unpinning is always offered), is the literal false for a `member` whose `social` module is off, and rides no other viewer's read.
 The order rule (D-918, D-921): page 1 of `GET /v1/feed?authorId=` lists the author's pinned posts first, the most recently pinned first, then the rest newest first, in one `union all` statement under the same viewer predicate in both branches (a pinned post the viewer cannot open leaves no gap and no sign), with `pinned: true` on the pinned items only; the cursor envelope is unchanged and later pages continue it over the rest, and the pinned branch is capped at the page cap rather than at 3.
 
 ## Kernel dependencies

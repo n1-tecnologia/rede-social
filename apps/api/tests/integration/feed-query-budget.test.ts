@@ -875,6 +875,30 @@ describe('the member post page — the detail query budget (09-05)', () => {
     expect(calls).toBeGreaterThan(0);
     expect(calls).toBeLessThanOrEqual(FEED_DETAIL_STATEMENT_BUDGET);
   });
+
+  it(`12.7-05 (PIN-14): the AUTHOR's own pinned post, with canPin and pinned on the answer, still costs at most ${FEED_DETAIL_STATEMENT_BUDGET} statements`, async () => {
+    // The author's token. The pin is written through the owner connection (the write route has its own cases).
+    const helena = await signInAs('helena.kuster@rede-lab.local', SEED_PASSWORD);
+    await adminSql`update public.feed_posts set pinned_at = now() where id = ${memberPostId}::uuid`;
+    try {
+      await adminSql`select pg_stat_statements_reset()`;
+      const headers = { authorization: `Bearer ${helena}`, 'x-tenant-host': HOSTS.lab };
+      const post = await api.request(`/v1/feed/posts/${memberPostId}`, { headers });
+      expect(post.status).toBe(200);
+      // Not vacuous: the two facts ride the answer the budget measured.
+      expect(await post.json()).toMatchObject({ canPin: true, pinned: true });
+      const list = await api.request(`/v1/feed/posts/${memberPostId}/comments?limit=10`, {
+        headers,
+      });
+      expect(list.status).toBe(200);
+
+      const calls = await feedCalls();
+      expect(calls).toBeGreaterThan(0);
+      expect(calls).toBeLessThanOrEqual(FEED_DETAIL_STATEMENT_BUDGET);
+    } finally {
+      await adminSql`update public.feed_posts set pinned_at = null where id = ${memberPostId}::uuid`;
+    }
+  });
 });
 
 /**
