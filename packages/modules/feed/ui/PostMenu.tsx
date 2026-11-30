@@ -1,8 +1,8 @@
 'use client';
 
 import { BottomSheet, ConfirmDialog } from '@rede-social/ui';
-import { Ban, Flag, Link2, Pencil, Trash2 } from 'lucide-react';
-import { useCallback, useState } from 'react';
+import { Ban, Flag, Link2, Pencil, Pin, PinOff, Trash2 } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { MenuRow } from './MenuRow';
 import type { PostShareTarget } from './PostCard';
 
@@ -62,6 +62,13 @@ export type PostMenuLabels = {
    */
   report?: string;
   block?: string;
+  /**
+   * 12.7 (D-911, UI-D-912): "Fixar no perfil" and "Desafixar do perfil". OPTIONAL like `report` and `block`: a
+   * host that predates them draws no pin row. The row never carries a pending word of its own (the glyph spins and
+   * the label stays) and never a confirmation.
+   */
+  pin?: string;
+  unpin?: string;
 };
 
 /** Which delete a confirmation is for: the author's own, or a moderator's removal of a member post. */
@@ -93,6 +100,14 @@ export type PostMenuTarget = {
   /** The author's display name, for the block row, and their membership id for the block call. */
   authorName?: string;
   authorMembershipId?: string;
+  /**
+   * 12.7 (D-912): the API's own pin datum, copied through. `canPin` is true only on the author's own,
+   * pinnable post (never derived from `canManage`, a role or an audience: an admin on a member's post has
+   * `canManage` false and gets no row), and `pinned` only when the post is pinned now. The row is drawn from
+   * `canPin` alone; the API re-decides the write.
+   */
+  canPin?: true;
+  pinned?: true;
 };
 
 export type PostMenuProps = {
@@ -120,6 +135,13 @@ export type PostMenuProps = {
    */
   onReport?: (target: PostMenuTarget) => void;
   onBlock?: (target: PostMenuTarget) => void;
+  /**
+   * 12.7 (D-911): pins (`pin` true) or unpins the post. It resolves when the write is done OR refused at the
+   * limit (the host's notice is the confirmation either way, so the sheet closes) and must REJECT on failure so
+   * the sheet stays open with the row at rest and a second tap retries (the `onDelete` rule). Only `/post/[postId]`
+   * passes it; the feed's list menu has none, so it never draws the row.
+   */
+  onTogglePin?: (postId: string, pin: boolean) => Promise<void>;
 };
 
 export function PostMenu({
@@ -131,6 +153,7 @@ export function PostMenu({
   labels,
   onReport,
   onBlock,
+  onTogglePin,
 }: PostMenuProps) {
   /**
    * Which confirmation is up. `mode` is kept after the dialog closes on purpose: the dialog's exit
@@ -143,6 +166,57 @@ export function PostMenu({
 
   const shareUrl = target?.shareUrl ?? null;
   const postId = target?.postId ?? null;
+
+  /**
+   * UI-D-913: the pin row's wording is captured when the sheet opens (or is pointed at another post while
+   * open) and held until it opens again, so a payload that flips while the sheet animates out or while the
+   * write is in flight never flips the row mid-exit. Set during render on the rising edge, the React-sanctioned
+   * derived-state pattern, so the first open frame already shows the captured wording.
+   */
+  const [frozen, setFrozen] = useState<{ open: boolean; postId: string | null; pinned: boolean }>({
+    open,
+    postId,
+    pinned: target?.pinned === true,
+  });
+  if (open && (!frozen.open || frozen.postId !== postId)) {
+    setFrozen({ open: true, postId, pinned: target?.pinned === true });
+  } else if (!open && frozen.open) {
+    setFrozen({ open: false, postId: frozen.postId, pinned: frozen.pinned });
+  }
+
+  /** Pending is per open: a new session (the sheet opening or closing) clears it and orphans a late promise. */
+  const [pinPending, setPinPending] = useState(false);
+  const pinPendingRef = useRef(false);
+  const session = useRef(0);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `open` is the trigger, not a value read inside.
+  useEffect(() => {
+    session.current += 1;
+    pinPendingRef.current = false;
+    setPinPending(false);
+  }, [open]);
+
+  const togglePin = useCallback(async () => {
+    if (!onTogglePin || !postId || pinPendingRef.current) return;
+    const mine = session.current;
+    pinPendingRef.current = true;
+    setPinPending(true);
+    try {
+      await onTogglePin(postId, !frozen.pinned);
+    } catch {
+      // The row returns to rest and the sheet stays: the host's notice told the person, and a second tap retries.
+      if (session.current === mine) {
+        pinPendingRef.current = false;
+        setPinPending(false);
+      }
+      return;
+    }
+    // The row is at rest BEFORE the sheet exits (the answer is the moment); a sheet dismissed meanwhile is
+    // already closed and must not close whatever opened after it.
+    if (session.current !== mine) return;
+    pinPendingRef.current = false;
+    setPinPending(false);
+    onClose();
+  }, [onTogglePin, postId, frozen.pinned, onClose]);
 
   const copyLink = useCallback(() => {
     if (onSharePost && postId && shareUrl) onSharePost({ postId, url: shareUrl });
@@ -181,6 +255,17 @@ export function PostMenu({
     target.authorName !== ''
       ? { label: labels.block.replace('{nome}', target.authorName), run: onBlock }
       : null;
+  // 12.7 (D-912): the pin row is drawn from the API's `canPin` alone, with its handler and BOTH labels (the
+  // 'rider, label and callback all present' rule); never from `canManage`, `removal`, `editHref` or a role.
+  const pinRow =
+    target?.canPin === true &&
+    onTogglePin !== undefined &&
+    labels.pin !== undefined &&
+    labels.unpin !== undefined
+      ? frozen.pinned
+        ? { icon: PinOff, label: labels.unpin }
+        : { icon: Pin, label: labels.pin }
+      : null;
   const safety = (run: (target: PostMenuTarget) => void) => () => {
     if (!target) return;
     onClose();
@@ -196,6 +281,16 @@ export function PostMenu({
         <div className="flex flex-col gap-1">
           {canManage && target?.editHref ? (
             <MenuRow icon={Pencil} label={labels.edit} href={target.editHref} />
+          ) : null}
+
+          {pinRow ? (
+            <MenuRow
+              icon={pinRow.icon}
+              label={pinRow.label}
+              onClick={togglePin}
+              busy={pinPending}
+              attrs={{ 'data-pin-row': 'true' }}
+            />
           ) : null}
 
           {shareUrl && onSharePost ? (

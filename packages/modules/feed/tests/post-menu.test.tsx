@@ -256,3 +256,141 @@ describe('PostMenu - the report and block rows (11-20, D-733, UI-D-632)', () => 
     expect(row.querySelector('span')).toHaveClass('break-words');
   });
 });
+
+describe('PostMenu - the pin row (12.7, D-911, D-912, UI-D-912, UI-D-913)', () => {
+  const pinLabels: PostMenuLabels = { ...LABELS, pin: 'pin-label', unpin: 'unpin-label' };
+  const own = { canManage: true, editHref: '/post/x/editar', canPin: true as const };
+
+  function renderPin(
+    menuTarget: PostMenuTarget,
+    onTogglePin: (postId: string, pin: boolean) => Promise<void> = vi
+      .fn()
+      .mockResolvedValue(undefined),
+  ) {
+    const onClose = vi.fn();
+    const view = render(
+      <PostMenu
+        open
+        target={menuTarget}
+        onClose={onClose}
+        onSharePost={vi.fn()}
+        onDelete={vi.fn().mockResolvedValue(undefined)}
+        labels={pinLabels}
+        onTogglePin={onTogglePin}
+      />,
+    );
+    return { onClose, onTogglePin, view };
+  }
+
+  /** A promise the test settles by hand, so the row can be read while the write is in flight. */
+  function deferred() {
+    let resolve: () => void = () => {};
+    let reject: (reason?: unknown) => void = () => {};
+    const promise = new Promise<void>((res, rej) => {
+      resolve = res;
+      reject = rej;
+    });
+    return { promise, resolve, reject };
+  }
+
+  it('R1: an unpinned own post draws the Pin row with the pin label, after Editar and before Copiar link', () => {
+    renderPin(target(own));
+    const row = screen.getByRole('button', { name: 'pin-label' });
+    expect(row).toBeInTheDocument();
+    expect(screen.queryByText('unpin-label')).toBeNull();
+    // Not a destructive row, and it carries no confirmation of its own.
+    expect(row).not.toHaveClass('text-danger');
+    const order = Array.from(document.querySelectorAll('a, button')).map(
+      (node) => node.textContent,
+    );
+    expect(order.indexOf(LABELS.edit)).toBeLessThan(order.indexOf('pin-label'));
+    expect(order.indexOf('pin-label')).toBeLessThan(order.indexOf(LABELS.copyLink));
+    expect(order.indexOf(LABELS.copyLink)).toBeLessThan(order.indexOf(LABELS.delete));
+  });
+
+  it('R2: a pinned post draws the PinOff row with the unpin label', () => {
+    renderPin(target({ ...own, pinned: true }));
+    expect(screen.getByRole('button', { name: 'unpin-label' })).toBeInTheDocument();
+    expect(screen.queryByText('pin-label')).toBeNull();
+  });
+
+  it('R3: a tap calls the handler with the post id and the opposite of the current state', async () => {
+    const first = renderPin(target(own));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'pin-label' }));
+    });
+    expect(first.onTogglePin).toHaveBeenCalledTimes(1);
+    expect(first.onTogglePin).toHaveBeenCalledWith(POST, true);
+    cleanup();
+
+    const second = renderPin(target({ ...own, pinned: true }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'unpin-label' }));
+    });
+    expect(second.onTogglePin).toHaveBeenCalledWith(POST, false);
+  });
+
+  it('R4: while the write is pending the row is aria-busy and aria-disabled, spins, keeps its label and ignores a second tap', async () => {
+    const pending = deferred();
+    const { onTogglePin, onClose } = renderPin(
+      target(own),
+      vi.fn().mockReturnValue(pending.promise),
+    );
+    const row = screen.getByRole('button', { name: 'pin-label' });
+    expect(row).not.toHaveAttribute('aria-busy');
+
+    fireEvent.click(row);
+    const busy = screen.getByRole('button', { name: 'pin-label' });
+    expect(busy).toHaveAttribute('aria-busy', 'true');
+    expect(busy).toHaveAttribute('aria-disabled', 'true');
+    // Never the `disabled` attribute: focus has to stay on the row.
+    expect(busy).not.toBeDisabled();
+    expect(busy.textContent).toBe('pin-label');
+    expect(screen.getByTestId('menu-row-spinner')).toHaveClass('motion-safe:animate-spin');
+
+    fireEvent.click(busy);
+    fireEvent.click(busy);
+    expect(onTogglePin).toHaveBeenCalledTimes(1);
+    expect(onClose).not.toHaveBeenCalled();
+
+    await act(async () => {
+      pending.resolve();
+    });
+  });
+
+  it('R5: a resolved write returns the row to rest and closes the sheet', async () => {
+    const pending = deferred();
+    const { onClose } = renderPin(target(own), vi.fn().mockReturnValue(pending.promise));
+    fireEvent.click(screen.getByRole('button', { name: 'pin-label' }));
+    expect(onClose).not.toHaveBeenCalled();
+
+    await act(async () => {
+      pending.resolve();
+    });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    const row = screen.getByRole('button', { name: 'pin-label' });
+    expect(row).not.toHaveAttribute('aria-busy');
+    expect(screen.queryByTestId('menu-row-spinner')).toBeNull();
+  });
+
+  it('R6: a rejected write keeps the sheet open, returns the row to rest with its old wording, and a second tap retries', async () => {
+    const first = deferred();
+    const onTogglePin = vi.fn().mockReturnValueOnce(first.promise).mockResolvedValueOnce(undefined);
+    const { onClose } = renderPin(target(own), onTogglePin);
+    fireEvent.click(screen.getByRole('button', { name: 'pin-label' }));
+
+    await act(async () => {
+      first.reject(new Error('refused'));
+    });
+    expect(onClose).not.toHaveBeenCalled();
+    const row = screen.getByRole('button', { name: 'pin-label' });
+    expect(row).not.toHaveAttribute('aria-busy');
+    expect(screen.queryByTestId('menu-row-spinner')).toBeNull();
+
+    await act(async () => {
+      fireEvent.click(row);
+    });
+    expect(onTogglePin).toHaveBeenCalledTimes(2);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});

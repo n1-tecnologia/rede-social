@@ -108,6 +108,14 @@ export type PostCardView = {
   canReport?: boolean;
   canBlock?: boolean;
   /**
+   * 12.7 (D-911, D-912): the API's pin riders, copied through and never derived from a role or from
+   * `canManage`. `canPin` is emitted only on the author's own post page and only when true; `pinned` only
+   * when this post is pinned on its author's profile. They draw the post menu's "Fixar" or "Desafixar" row
+   * (the feed's list menu never does) and the API re-decides every write. Absent reads as false.
+   */
+  canPin?: true;
+  pinned?: true;
+  /**
    * 09-09 (D-473): the stamped audience as the API sent it (`'followers'` for a member post; an organization
    * post carries no key on the wire). The menu reads it to word the author's delete for Explorar, and the host reads
    * it for the Administrador mark. 10-05 (D-709): `'community'` is a member's post inside a member community.
