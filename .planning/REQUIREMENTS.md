@@ -584,14 +584,14 @@ Added by Phase 12.7 planning (2026-11-30). An author pins up to three of their o
 - [x] **PIN-06**: a post of another author (an admin on a member's post, a second admin, a member), an unknown or another tenant's id, and a deleted post are refused with the same bare 404 with no `details`, and nothing changes *(D-912, D-924)*
 - [x] **PIN-07**: an author never has more than 3 pinned posts: the fourth pin is refused 400 `VALIDATION_FAILED` with `details = { pin: 'limit_reached', limit: 3 }` and nothing changes; N+1 simultaneous pins by one author leave exactly 3, and two authors never block each other *(D-915, D-916)*
 - [x] **PIN-08**: only live posts that the author's own grid lists count toward the 3; a deleted post frees its slot with no job; re-pinning an already pinned post at the limit still answers 200 *(D-917)*
-- [ ] **PIN-09**: a post that is not pinnable (a video still processing or failed, a post in a community locked for the author, a community post while `communities` is off) is refused the pin with the bare 404 and carries no `canPin`; unpinning is allowed whenever the post is pinned *(D-914, A-UI-10, A-UI-14)*
+- [x] **PIN-09**: a post that is not pinnable (a video still processing or failed, a post in a community locked for the author, a community post while `communities` is off) is refused the pin with the bare 404 and carries no `canPin`; unpinning is allowed whenever the post is pinned *(D-914, A-UI-10, A-UI-14)*
 - [x] **PIN-10**: the pin routes require `feed.post.manage`: a member with `social` off and a support user get 403, the admin keeps its own pin *(D-914)*
 - [x] **PIN-11**: the first page of `GET /v1/feed?authorId=` lists the pinned posts first (most recently pinned first, ties by id desc) and then the rest newest first by `(created_at, id)`, a pinned post is never listed twice, and the page holds 24 tiles when at least 24 are visible *(D-918, D-921)*
 - [x] **PIN-12**: every later page continues the unchanged opaque cursor over the non-pinned rest; a full walk returns exactly the author's visible posts with no repeat and no skip, and equals the count route for every viewer kind *(D-921, GRID-14)*
 - [x] **PIN-13**: for every viewer in the GRID-06 matrix the pinned items are posts `GET /v1/feed/posts/{id}` serves to that viewer; a pinned post the viewer cannot open (locked community, unfinished video, blocked author, audience) is absent and leaves no gap, a locked viewer still gets 403 `follow_required` before any feed table is read, and no refused answer carries a pin fact *(D-920, D-901)*
 - [x] **PIN-14**: page 1 with pins costs one statement against the feed tables, a cursor page costs one, `FEED_LIST_STATEMENT_BUDGET` stays 1, and `GET /v1/feed/authors/{membershipId}/count` is unchanged *(GRID-04, D-910)*
-- [ ] **PIN-15**: the post payload gains the optional keys `pinned` (grid items of the author grid and the author's own post page) and `canPin` (the author's own post page), emitted only when true; Início, Explorar, Reels, community and every other post payload are byte-identical *(D-912, D-913, D-924)*
-- [ ] **PIN-16**: `canPin` is computed in the same statement from the same fragments as the write, so a post with `canPin` accepts the write and a post without it answers 404; it is never derived from `canManage` or a role *(D-912)*
+- [x] **PIN-15**: the post payload gains the optional keys `pinned` (grid items of the author grid and the author's own post page) and `canPin` (the author's own post page), emitted only when true; Início, Explorar, Reels, community and every other post payload are byte-identical *(D-912, D-913, D-924)*
+- [x] **PIN-16**: `canPin` is computed in the same statement from the same fragments as the write, so a post with `canPin` accepts the write and a post without it answers 404; it is never derived from `canManage` or a role *(D-912)*
 - [x] **PIN-17**: pinning and unpinning never set `edited_at` ("editado" does not appear), and `updatePost` never writes `pinned_at`, so editing a pinned post keeps it pinned *(D-913)*
 - [x] **PIN-18**: another tenant's post id is the bare 404 on both routes, a session on another tenant's host answers `TENANT_HOST_MISMATCH`, pgTAP proves the cross-tenant negative beside its positive control, and both routes are in the isolation inventory *(tenant isolation exit gate)*
 - [ ] **PIN-19**: the pin row is drawn only on `/post/[postId]`, only when the payload says `canPin`, with the wording by `pinned`, after Editar and before Copiar link, never in the feed menu or on the tile; it shows a busy state, closes on done and on the limit, and stays open on failure *(D-911, UI-D-912, UI-D-913)*
@@ -1392,14 +1392,14 @@ Which phases cover which requirements. Updated during roadmap creation.
 | PIN-06 | Phase 12.7 (plan 02) | Complete |
 | PIN-07 | Phase 12.7 (plan 02) | Complete |
 | PIN-08 | Phase 12.7 (plan 02) | Complete |
-| PIN-09 | Phase 12.7 (plans 02, 05) | Pending |
+| PIN-09 | Phase 12.7 (plans 02, 05) | Complete |
 | PIN-10 | Phase 12.7 (plan 02) | Complete |
 | PIN-11 | Phase 12.7 (plan 03) | Complete |
 | PIN-12 | Phase 12.7 (plan 03) | Complete |
 | PIN-13 | Phase 12.7 (plan 03) | Complete |
 | PIN-14 | Phase 12.7 (plans 03, 05) | Complete |
-| PIN-15 | Phase 12.7 (plans 02, 03, 05) | Pending |
-| PIN-16 | Phase 12.7 (plans 02, 05) | Pending |
+| PIN-15 | Phase 12.7 (plans 02, 03, 05) | Complete |
+| PIN-16 | Phase 12.7 (plans 02, 05) | Complete |
 | PIN-17 | Phase 12.7 (plan 02) | Complete |
 | PIN-18 | Phase 12.7 (plans 01, 02) | Complete |
 | PIN-19 | Phase 12.7 (plans 06, 07, 08) | Pending |
