@@ -99,6 +99,24 @@ predicate as the grid, so it equals the tiles a full walk returns for that viewe
 answers the list's refusals byte for byte and is never a key of `feedPageSchema` or a stored counter. The
 author read adds no kernel import beyond those listed below.
 
+Contract keys the pinned posts added (12.7): `FEED_MAX_PINNED_POSTS` (3, the server's constant; the web
+reads the number from the refusal and never hard-codes it), `FEED_PIN_LIMIT_REACHED` (`limit_reached`),
+`feedPinResultSchema` (`{ pinned }`, strict) and the optional `pinned` and `canPin` keys of a post, each
+emitted only as `true` and absent otherwise (never `false`, never `null`, never required, because the
+deployed web parses a post strictly). `canPin` is the server's own predicate, never `canManage`, and the
+stored pin moment never leaves the server. The routes are `PUT` and `DELETE /v1/feed/posts/{postId}/pin`,
+both behind `feed.post.manage` (a member holds it only while `social` is effective), with the AUTHORSHIP
+as a predicate in the statement (`author_user_id` and `deleted_at is null`), so a second admin or a
+moderator cannot pin a post that is not theirs. The service takes a transaction-scoped advisory lock keyed
+on tenant and author, then reads the locked target, then counts, then writes: asking for the state the
+post already has answers 200 and writes nothing, a new pin over the limit answers 400 `VALIDATION_FAILED`
+with `details` exactly `{ pin: 'limit_reached', limit: 3 }`, and every other miss, a post that cannot be
+pinned included, is one bare 404. The count lists only what the author's own grid lists, so a deleted post
+frees its slot with no job; a pinned post in a community that later locks for its author is not
+pinnable, holds no slot and may still be unpinned (A-UI-14). Pinning writes its own column only: it never
+sets the edit marker, emits no event, writes no moderation row and imports nothing new from the kernel.
+The order rule that puts pinned posts first on the grid is added by plan 12.7-03.
+
 ## Kernel dependencies
 
 - `@rede-social/core/db/community-gate` (08.2: `LOCKED_COMMUNITY_IDS`, the kernel gate seam behind

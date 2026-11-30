@@ -297,9 +297,13 @@ const pinResponses = (verb: string) =>
     },
   }) as const;
 
+const pinDescription = (verb: string) =>
+  `${verb} ONE post of the caller's OWN on their profile grid. The permission is \`feed.post.manage\` (a member holds it only while \`social\` is effective); the AUTHORSHIP is a predicate in the statement (\`author_user_id\` and \`deleted_at is null\`), never a role check, so a second admin cannot touch a colleague's post. The limit is 3 per author, enforced atomically under a per-author transaction lock. No request body is read, and nothing is emitted or logged for moderation.`;
+
 const pinPostRoute = createRoute({
   method: 'put',
   path: '/posts/{postId}/pin',
+  description: pinDescription('Pins'),
   middleware: [requirePermission('feed.post.manage')] as const,
   request: { params: postIdParam },
   responses: pinResponses('the pin'),
@@ -308,6 +312,7 @@ const pinPostRoute = createRoute({
 const unpinPostRoute = createRoute({
   method: 'delete',
   path: '/posts/{postId}/pin',
+  description: pinDescription('Unpins'),
   middleware: [requirePermission('feed.post.manage')] as const,
   request: { params: postIdParam },
   responses: pinResponses('the unpin'),

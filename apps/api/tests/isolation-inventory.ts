@@ -210,6 +210,9 @@ export const ISOLATION_INVENTORY: Record<string, IsolationEntry> = {
   'POST /v1/feed/posts': { case: 'phase 10 sweep: member communities and their posts' },
   'PATCH /v1/feed/posts/:postId': { case: 'inventory sweep: feed' },
   'DELETE /v1/feed/posts/:postId': { case: 'inventory sweep: feed' },
+  // 12.7-02 (PIN-18): another tenant's post id is the bare 404 of an unknown uuid on both pin routes.
+  'PUT /v1/feed/posts/:postId/pin': { case: 'pin sweep' },
+  'DELETE /v1/feed/posts/:postId/pin': { case: 'pin sweep' },
   'POST /v1/feed/posts/:postId/like': { case: 'inventory sweep: feed' },
   'DELETE /v1/feed/posts/:postId/like': { case: 'inventory sweep: feed' },
   'GET /v1/feed/posts/:postId/comments': { case: 'inventory sweep: feed' },

@@ -14492,3 +14492,97 @@ describe('phase 12.6 sweep (12.6-05)', () => {
     }
   });
 });
+
+describe('phase 12.7 sweep (12.7-02)', () => {
+  it('pin sweep: another tenant’s post id is the bare 404 of an unknown uuid on the pin and the unpin route beside an own-tenant positive control, the lab row stays byte-identical, the host mismatch is refused and an anonymous call is refused (PIN-18, TENANT-05)', async () => {
+    const restoreDemo = await withSocialEnabled('demo');
+    const restoreLab = await withSocialEnabled('lab');
+    const caption = `Varredura do fixar ${RUN}`;
+    try {
+      const labMemberUser = await userIdOf('member@rede-lab.local');
+      const demoMemberUser = await userIdOf('member@rede-demo.local');
+      const [labPost, demoPost] = await adminSql<{ id: string; tenant_id: string }[]>`
+        insert into public.feed_posts (tenant_id, author_user_id, caption, visibility)
+        values (${tenantIds.lab}::uuid, ${labMemberUser}::uuid, ${caption}, 'followers'),
+               (${tenantIds.demo}::uuid, ${demoMemberUser}::uuid, ${caption}, 'followers')
+        returning id::text as id, tenant_id::text as tenant_id`;
+      const labId = labPost?.id ?? '';
+      const demoId = demoPost?.id ?? '';
+      expect(labId, 'throwaway lab post').not.toBe('');
+      expect(demoId, 'throwaway demo post').not.toBe('');
+
+      const pinPath = (postId: string) => `/v1/feed/posts/${postId}/pin`;
+      const snapshot = async (postId: string): Promise<string> => {
+        const [row] = await adminSql<{ row: string }[]>`
+          select row_to_json(p)::text as row from public.feed_posts p where id = ${postId}::uuid`;
+        return row?.row ?? '';
+      };
+      const labBefore = await snapshot(labId);
+      const unknown = crypto.randomUUID();
+
+      // The demo member and the demo admin naming the LAB post's id: the bare 404 of an unknown uuid, on both routes.
+      const unknownPin = sansRequestId(
+        await expectBareNotFound(
+          await send('PUT', pinPath(unknown), tokens.demoMember, HOSTS.demo),
+          'unknown id, pin',
+        ),
+      );
+      const refused: string[] = [];
+      for (const method of ['PUT', 'DELETE']) {
+        for (const [token, who] of [
+          [tokens.demoMember, 'demo member'],
+          [tokens.demoAdmin, 'demo admin'],
+        ] as const) {
+          const text = await expectBareNotFound(
+            await send(method, pinPath(labId), token, HOSTS.demo),
+            `${method} the lab post as the ${who}`,
+          );
+          expect(sansRequestId(text), `${method} ${who}`).toBe(unknownPin);
+          refused.push(text);
+        }
+      }
+      const reverse = await expectBareNotFound(
+        await send('PUT', pinPath(demoId), tokens.labMember, HOSTS.lab),
+        'the demo post as a lab member',
+      );
+      expect(sansRequestId(reverse)).toBe(unknownPin);
+      for (const text of [...refused, reverse]) {
+        expect(text).not.toContain(caption);
+        expect(text).not.toContain(labId);
+        expect(text).not.toContain(demoId);
+      }
+      expect(await snapshot(labId), 'the lab row is byte-identical').toBe(labBefore);
+
+      // Positive control: the demo member pins and unpins their OWN demo post with 200.
+      const own = await send('PUT', pinPath(demoId), tokens.demoMember, HOSTS.demo);
+      expect(own.status, `own pin -> ${await own.clone().text()}`).toBe(200);
+      expect(await own.json()).toEqual({ pinned: true });
+      const ownOff = await send('DELETE', pinPath(demoId), tokens.demoMember, HOSTS.demo);
+      expect(ownOff.status).toBe(200);
+      expect(await ownOff.json()).toEqual({ pinned: false });
+      expect(await snapshot(labId), 'the lab row is still byte-identical').toBe(labBefore);
+
+      // A session presented on another tenant's registered host is refused before any read.
+      await expectHostRefused(
+        await send('PUT', pinPath(demoId), tokens.demoMember, HOSTS.lab),
+        'demo session on the lab host, pin',
+      );
+      await expectHostRefused(
+        await send('DELETE', pinPath(labId), tokens.labMember, HOSTS.demo),
+        'lab session on the demo host, unpin',
+      );
+      // An anonymous call is refused.
+      for (const method of ['PUT', 'DELETE']) {
+        const res = await api.request(pinPath(demoId), {
+          method,
+          headers: { [TENANT_HOST_HEADER]: HOSTS.demo },
+        });
+        expect(res.status, `anonymous ${method}`).toBe(401);
+      }
+    } finally {
+      await adminSql`delete from public.feed_posts where caption = ${caption}`;
+      await restoreLab();
+      await restoreDemo();
+    }
+  });
+});
