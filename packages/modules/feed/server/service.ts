@@ -125,6 +125,11 @@ type FeedRow = {
   pinned?: boolean;
   /** 12.7: the pin moment as fixed-width ISO text, for ordering the pinned side only. It never reaches the wire. */
   pinned_moment?: string | null;
+  /**
+   * 12.7 (D-912, PIN-16): selected ONLY by `getPost`, as the write's own predicate (`pinnableAsAuthor`) for the post's
+   * author; `toPost` emits `canPin: true` from it and never `false`. Every other statement leaves it undefined.
+   */
+  can_pin?: boolean;
 };
 
 /**
@@ -384,6 +389,9 @@ const toPost = (
   // 12.7 (D-913, PIN-15): emitted ONLY on the pinned items of page 1 of the author grid (the one statement that selects
   // `PIN_COLUMNS`), as the literal `true`, never `false` and never the timestamp. Every other read leaves it absent.
   ...(row.pinned === true ? { pinned: true as const } : {}),
+  // 12.7 (D-912, PIN-16): `canPin` is selected by `getPost` alone, as the write's own predicate, and only ever for the
+  // post's author; emitted as the literal `true`, never `false`. It is not `canManage` and not derived from a role.
+  ...(row.can_pin === true ? { canPin: true as const } : {}),
   // `coalesce(..., '[]'::json)` inside the lateral means the array is always present; the `?? []`
   // guards only the `left join` miss (a post row with no lateral match cannot happen, but a future
   // projection that drops the join would otherwise crash the map rather than render no media).
@@ -1249,6 +1257,13 @@ export async function listVideoCommunities(ctx: RequestContext): Promise<VideoCo
  * Every other miss — a blocked or removed author (D-484), `social` off (D-483), the author's own link
  * while it is off, a real support user (who cannot follow, D-467), another tenant — stays the bare 404.
  *
+ * 12.7 (D-912, D-913, D-914, PIN-15, PIN-16): the author's OWN read carries two optional keys, computed in this same
+ * statement. `canPin: true` is the pin write's own predicate (`pinnableAsAuthor`, shared with `setPostPinned`) so the
+ * datum and the route cannot drift; it stays true for a pinned post (unpinning is always offered) and is the literal
+ * false for a `member` whose `social` module is off. `pinned: true` words the row. Neither is `canManage`, a role or the
+ * moderation permission, neither is ever emitted false, and no other viewer's read changes by a byte. A post in a
+ * community locked for its author is the 403 above, so no `canPin` can ride it (A-UI-14, UIC-29).
+ *
  * `opts.canModerate` is read by the ROUTE from `moderation.manage` before this transaction opens
  * (T-08-08). It lets an `admin_tenant` read a LIVE author's member post through the same predicate as
  * Explorar; a blocked author's post is the bare 404 for the admin too (RESEARCH Open Question 5).
@@ -1258,11 +1273,31 @@ export async function getPost(
   postId: string,
   opts: { canModerate: boolean } = { canModerate: false },
 ): Promise<FeedPost> {
+  // 12.7 (D-912, D-914): both flags are read BEFORE the transaction opens (the one-connection rule; the module-flag
+  // cache is outside the tenant transaction and `tenant_modules` is outside the detail budget). A `member` whose
+  // `social` module is off gets the literal false, an admin's own post keeps its datum.
+  const communitiesEnabled = await moduleFlags.isEnabled(ctx, 'communities');
+  const memberWithSocialOff =
+    ctx.role === 'member' && !(await moduleFlags.isEnabled(ctx, 'social'));
+  // The datum IS the write's predicate: `setPostPinned` builds its `pinnable` column from the same `pinnableAsAuthor`
+  // fragment, so a post that carries `canPin` accepts the write and one that does not answers the bare 404. Unpinning
+  // stays offered for a pinned post even when it stopped being pinnable. Never `canManage`, never a role, never JS.
+  const canPinColumn = memberWithSocialOff
+    ? sql`false`
+    : sql`(p.author_user_id = ${ctx.userId}::uuid
+             and (p.pinned_at is not null
+                  or ((c.deleted_at is null) and ${pinnableAsAuthor({
+                    authorUserId: ctx.userId,
+                    communitiesEnabled,
+                  })})))`;
+
   const found = await withTenantTx(ctx, async (tx) => {
     const rows = await tx.execute<FeedRow & { locked: boolean }>(sql`
       ${postProjection(
         ctx.userId,
-        sql` (p.community_id is not null and p.community_id = any (${LOCKED_COMMUNITY_IDS})) as locked,`,
+        sql` (p.community_id is not null and p.community_id = any (${LOCKED_COMMUNITY_IDS})) as locked,
+           (p.author_user_id = ${ctx.userId}::uuid and p.pinned_at is not null) as pinned,
+           ${canPinColumn} as can_pin,`,
       )}
        where p.id = ${postId}::uuid
          and p.deleted_at is null

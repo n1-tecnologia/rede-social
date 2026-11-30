@@ -5,6 +5,7 @@ import {
   FEED_PIN_LIMIT_REACHED,
   type FeedPost,
   feedPinResultSchema,
+  feedPostSchema,
 } from '@rede-social/module-feed/contracts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
@@ -49,7 +50,12 @@ const people: Record<
   | 'vid'
   | 'cap'
   | 'lock'
-  | 'edit',
+  | 'edit'
+  | 'pay'
+  | 'fan'
+  | 'payvid'
+  | 'paycap'
+  | 'paynosocial',
   Person
 > = {
   tracer: blank('tracer'),
@@ -67,6 +73,13 @@ const people: Record<
   cap: blank('cap'),
   lock: blank('lock'),
   edit: blank('edit'),
+  // plan 12.7-05: the payload facts author, their follower, and one author each for the video, the communities-off and
+  // the social-off cases.
+  pay: blank('pay'),
+  fan: blank('fan'),
+  payvid: blank('payvid'),
+  paycap: blank('paycap'),
+  paynosocial: blank('paynosocial'),
 };
 const tokens = { labAdmin: '', labSupport: '', demoMember: '' };
 let labTenantId = '';
@@ -644,5 +657,53 @@ describe('pin side effects', () => {
     const after = await stored(id);
     expect(after.editedAt).not.toBeNull();
     expect(after.pinnedAt).toBe(before.pinnedAt);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Plan 12.7-05: `canPin` and `pinned` on the post page (D-912, D-913, D-914; PIN-15, PIN-16).
+// ---------------------------------------------------------------------------------------------------------------------
+
+const readPost = (postId: string, token: string) =>
+  request(`/v1/feed/posts/${postId}`, token, { method: 'GET' });
+
+describe('pin payload facts', () => {
+  it('1. tracer, PIN-15 and PIN-16: the author’s own post page carries canPin (and pinned once pinned); a follower’s read of the same post carries neither', async () => {
+    const post = await publish(people.pay.token, `${PREFIX}fatos do tracer`);
+    // The graph, wired through the API: the fan follows the author, so the followers-only post opens for them.
+    expect(
+      (
+        await request(`/v1/social/follows/${people.pay.membershipId}`, people.fan.token, {
+          method: 'PUT',
+        })
+      ).status,
+    ).toBe(200);
+
+    const before = await readPost(post.id, people.pay.token);
+    expect(before.status, `read -> ${await before.clone().text()}`).toBe(200);
+    const beforeBody = (await before.json()) as Record<string, unknown>;
+    expect(feedPostSchema.parse(beforeBody).canPin).toBe(true);
+    expect(beforeBody.canPin).toBe(true);
+    expect('pinned' in beforeBody).toBe(false);
+
+    const followerBefore = await readPost(post.id, people.fan.token);
+    expect(followerBefore.status).toBe(200);
+    const followerBeforeBody = (await followerBefore.json()) as Record<string, unknown>;
+    expect('canPin' in followerBeforeBody).toBe(false);
+    expect('pinned' in followerBeforeBody).toBe(false);
+
+    await pinned200(await pin(post.id, people.pay.token), 'author pins');
+    const after = await readPost(post.id, people.pay.token);
+    const afterBody = (await after.json()) as Record<string, unknown>;
+    expect(feedPostSchema.parse(afterBody)).toMatchObject({ pinned: true, canPin: true });
+
+    // The follower's read is byte-identical to the one before the pin: the pin moves nothing for them.
+    const followerAfter = (await (await readPost(post.id, people.fan.token)).json()) as Record<
+      string,
+      unknown
+    >;
+    expect(followerAfter).toEqual(followerBeforeBody);
+    expect(JSON.stringify(afterBody)).not.toContain('pinnedAt');
+    await pinned200(await unpin(post.id, people.pay.token), 'cleanup', false);
   });
 });
