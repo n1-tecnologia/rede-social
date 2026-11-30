@@ -5,15 +5,15 @@ current_phase_name: Rede Social - Direct Messages, Member Blocking and Reports
 current_plan: 28
 status: human_needed
 stopped_at: Phase 12.7 UI-SPEC approved
-last_updated: "2026-11-30T19:44:08.131Z"
+last_updated: "2026-11-30T19:47:42.427Z"
 last_activity: 2026-11-27
 last_activity_desc: Phase 12.6 closed by developer closure; pointer moved back to Phase 11 by hand
-state_head: acc512081d5bb5bae9df6e8a4bf4572ad534cded
+state_head: 807bd363e8e4b0015eef8ec1c9f9f0931a0ea5cd
 progress:
   total_phases: 38
   completed_phases: 0
   total_plans: 559
-  completed_plans: 525
+  completed_plans: 526
   percent: 0
 ---
 
@@ -424,6 +424,7 @@ Progress: [███████████████████░] 160/162
 | Phase 12.7 P01 | 25min | 3 tasks | 7 files |
 | Phase 12.7 P02 | 40min | 3 tasks | 8 files |
 | Phase 12.7 P03 | 45min | 2 tasks | 5 files |
+| Phase 12.7 P04 | 12min | 2 tasks | 4 files |
 
 ## Accumulated Context
 
