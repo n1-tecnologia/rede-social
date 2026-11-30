@@ -13,8 +13,9 @@ import {
  * is copied, not shared: the events module cannot be imported by feed, and three classes do not earn a
  * shared home.
  *
- * Props-only and word-free. It renders the tiles in the order given (newest first from the API): it
- * never re-sorts and never de-duplicates, which is the host's job. The list is `ul role="list"`
+ * Props-only and word-free. It renders the tiles in the order given (pinned first, then newest first,
+ * from the API): it never re-sorts, never moves a pinned tile and never de-duplicates, which is the host's
+ * job. The list is `ul role="list"`
  * (Safari drops the list role when the markers are removed) named by the host's section heading
  * through `aria-labelledby`, so a reader says "Publicacoes, lista, 24 itens". A grid with no tile is
  * an empty named list and never throws. Each tile is one tab stop in DOM order (no roving tabindex).

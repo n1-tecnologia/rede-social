@@ -181,3 +181,42 @@ describe('ProfilePostGrid pages (UIC-14, UIC-16, UIC-24; EP-062 to EP-065)', () 
     expect(list.querySelector('[data-nextjs-link], [data-prefetch]')).toBeNull();
   });
 });
+
+describe('ProfilePostGrid pinned order (12.7: D-919, PIN-22)', () => {
+  it('renders tiles given pinned-first in that DOM order, with the pin chip on exactly the pinned ones', () => {
+    const tiles: ProfilePostTileView[] = [
+      { ...photoTile(7), pinned: true },
+      { ...kindTile('video', 3), pinned: true },
+      { ...kindTile('text', 9), pinned: true },
+      photoTile(8),
+      photoTile(5),
+    ];
+    render(<Harness tiles={tiles} />);
+    const items = screen.getAllByRole('listitem');
+    expect(items).toHaveLength(5);
+    expect(screen.getAllByRole('link').map((a) => a.getAttribute('aria-label'))).toEqual(
+      tiles.map((t) => t.name),
+    );
+    const pinnedFlags = items.map(
+      (item) => within(item).queryAllByTestId('profile-post-tile-pin-chip').length,
+    );
+    expect(pinnedFlags).toEqual([1, 1, 1, 0, 0]);
+    expect(screen.getAllByTestId('profile-post-tile-pin-chip')).toHaveLength(3);
+    // The pinned video also carries its own right chip: one glyph per corner.
+    expect(within(items[1] as HTMLElement).getAllByTestId('profile-post-tile-chip')).toHaveLength(
+      1,
+    );
+  });
+
+  it('never moves a pinned tile: a pinned tile after unpinned ones stays where it was given', () => {
+    const tiles = [photoTile(1), { ...photoTile(2), pinned: true }, photoTile(3)];
+    render(<Harness tiles={tiles} />);
+    const items = screen.getAllByRole('listitem');
+    expect(
+      within(items[1] as HTMLElement).queryAllByTestId('profile-post-tile-pin-chip'),
+    ).toHaveLength(1);
+    expect(
+      within(items[0] as HTMLElement).queryAllByTestId('profile-post-tile-pin-chip'),
+    ).toHaveLength(0);
+  });
+});

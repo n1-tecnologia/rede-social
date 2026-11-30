@@ -1,7 +1,7 @@
 'use client';
 
 import { MediaImage } from '@rede-social/core/ui';
-import { Copy, FileText, LoaderCircle, Play, VideoOff } from 'lucide-react';
+import { Copy, FileText, LoaderCircle, Pin, Play, VideoOff } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 
 /**
@@ -18,7 +18,11 @@ import { type ReactNode, useState } from 'react';
  * photo (the carousel adds the `Copy` corner chip), `video` draws its poster frame plus the `Play`
  * chip, `text` and `file` are the flat brand square (the caption, or a `FileText` glyph), and the
  * author-only `processing` and `failed` are a fixed dark square with a spinner or a `VideoOff` and the
- * host's label. A tile never has two corner glyphs and never a counter, a date or a word of its own.
+ * host's label. A tile has at most one glyph per corner and never a counter, a date or a word of its own.
+ * A PINNED tile (Phase 12.7: D-919) adds the `Pin` chip in the top-left corner, the same 24px disc as the
+ * right one, so a pinned carousel or video shows two chips, one per corner. The pinned `text` tile reserves
+ * the chip's band (`pt-8`, three lines below `md`) so its first caption line starts below the chip; from
+ * `md` it is the tile it always was. An unpinned tile renders byte for byte what it did in 12.6.
  * Whatever is missing (a photo kind with no photo, a poster that fails) degrades to the neutral
  * `bg-bg-tertiary` ground and the tile stays a working link: a broken-image glyph is never shown.
  *
@@ -47,6 +51,8 @@ export interface ProfilePostTileView {
   posterSrc: string | null;
   /** The caption a `text` tile draws. */
   excerpt: string;
+  /** 12.7 (D-919): the API's pinned flag for this tile; absent reads as not pinned. Draws the top-left chip. */
+  pinned?: boolean;
 }
 
 export interface ProfilePostTileLabels {
@@ -94,16 +100,25 @@ const GROUND: Record<ProfilePostTileKind, string> = {
 };
 
 /**
- * The corner glyph of a carousel and of a video: white on a fixed 55% black disc, never the accent (a
- * tenant colour over an arbitrary photograph has no guaranteed contrast). Decorative: the kind is in
- * the tile's accessible name.
+ * The corner glyph of a carousel, of a video and (on the left) of a pinned tile: white on a fixed 55% black
+ * disc, never the accent (a tenant colour over an arbitrary photograph has no guaranteed contrast).
+ * Decorative: the kind and the pinned state are in the tile's accessible name. The right chip keeps its
+ * 12.6 test id; the pin chip has its own, so a tile with both can be counted per corner.
  */
-function CornerChip({ children }: { children: ReactNode }) {
+function CornerChip({
+  children,
+  side = 'right',
+  testId = 'profile-post-tile-chip',
+}: {
+  children: ReactNode;
+  side?: 'left' | 'right';
+  testId?: string;
+}) {
   return (
     <span
       aria-hidden
-      data-testid="profile-post-tile-chip"
-      className="pointer-events-none absolute top-2 right-2 flex h-6 w-6 items-center justify-center rounded-full bg-black/55 text-white"
+      data-testid={testId}
+      className={`pointer-events-none absolute top-2 ${side === 'left' ? 'left-2' : 'right-2'} flex h-6 w-6 items-center justify-center rounded-full bg-black/55 text-white`}
     >
       {children}
     </span>
@@ -151,6 +166,7 @@ export function ProfilePostTile({
   photo,
   posterSrc,
   excerpt,
+  pinned,
   labels,
 }: ProfilePostTileProps) {
   // Keyed by the poster path, so pointing the tile at another post retries instead of inheriting a failure.
@@ -186,8 +202,12 @@ export function ProfilePostTile({
     case 'text':
       content =
         excerpt === '' ? null : (
-          <span className="flex h-full w-full items-center justify-center p-2 text-center md:p-4">
-            <span className="line-clamp-4 break-words text-sm font-bold leading-normal [overflow-wrap:anywhere] md:line-clamp-5">
+          <span
+            className={`flex h-full w-full items-center justify-center ${pinned === true ? 'px-2 pt-8 pb-2' : 'p-2'} text-center md:p-4`}
+          >
+            <span
+              className={`${pinned === true ? 'line-clamp-3' : 'line-clamp-4'} break-words text-sm font-bold leading-normal [overflow-wrap:anywhere] md:line-clamp-5`}
+            >
               {excerpt}
             </span>
           </span>
@@ -229,6 +249,12 @@ export function ProfilePostTile({
       className={`${BASE} ${GROUND[kind] ?? 'bg-bg-tertiary'}`}
     >
       {content}
+      {/* BEFORE the focus ring: the ring is the last child, so it still paints over the chip. */}
+      {pinned === true ? (
+        <CornerChip side="left" testId="profile-post-tile-pin-chip">
+          <Pin aria-hidden size={16} className="fill-current" />
+        </CornerChip>
+      ) : null}
       <span aria-hidden data-testid="profile-post-tile-focus-ring" className={FOCUS_RING} />
     </a>
   );

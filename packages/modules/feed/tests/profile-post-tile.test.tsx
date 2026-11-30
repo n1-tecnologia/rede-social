@@ -347,3 +347,167 @@ describe('ProfilePostTile interaction (UI-D-905)', () => {
     expect(anchor().querySelector('img')).toHaveClass('object-cover');
   });
 });
+
+const ALL_KINDS: readonly ProfilePostTileKind[] = [
+  'photo',
+  'carousel',
+  'video',
+  'text',
+  'file',
+  'processing',
+  'failed',
+];
+
+describe('ProfilePostTile pinned (12.7: D-919, UI-D-915, UI-D-916; UIC-07 to UIC-11, UIC-18)', () => {
+  it.each(ALL_KINDS)(
+    '%s: pinned adds exactly one chip in the top-left corner, glyph only',
+    (kind) => {
+      tile(kind, { pinned: true });
+      const chips = screen.getAllByTestId('profile-post-tile-pin-chip');
+      expect(chips).toHaveLength(1);
+      const chip = chips[0] as HTMLElement;
+      expect(chip).toHaveClass(
+        'absolute',
+        'top-2',
+        'left-2',
+        'h-6',
+        'w-6',
+        'rounded-full',
+        'bg-black/55',
+        'text-white',
+        'pointer-events-none',
+      );
+      expect(chip).not.toHaveClass('right-2');
+      expect(chip).toHaveAttribute('aria-hidden', 'true');
+      expect(chip.textContent).toBe('');
+      const glyph = chip.querySelector('svg');
+      expect(glyph).toHaveClass('lucide-pin', 'fill-current');
+      expect(glyph).toHaveAttribute('width', '16');
+      // Never the accent.
+      expect(chip.className).not.toMatch(/brand|accent/);
+    },
+  );
+
+  it('a pinned carousel and a pinned video show BOTH chips, one per corner', () => {
+    for (const kind of ['carousel', 'video'] as const) {
+      tile(kind, { pinned: true });
+      const right = screen.getAllByTestId('profile-post-tile-chip');
+      const left = screen.getAllByTestId('profile-post-tile-pin-chip');
+      expect(right).toHaveLength(1);
+      expect(left).toHaveLength(1);
+      expect(right[0]).toHaveClass('right-2');
+      expect(right[0]).not.toHaveClass('left-2');
+      expect(left[0]).toHaveClass('left-2');
+      expect(left[0]).not.toHaveClass('right-2');
+      cleanup();
+    }
+  });
+
+  it('a pinned photo, text, file and author-only tile keep the 12.6 chip count at zero on the right', () => {
+    for (const kind of ['photo', 'text', 'file', 'processing', 'failed'] as const) {
+      tile(kind, { pinned: true });
+      expect(screen.queryAllByTestId('profile-post-tile-chip')).toHaveLength(0);
+      cleanup();
+    }
+  });
+
+  it('a pinned text tile reserves the chip band: px-2 pt-8 pb-2 and three lines, then md:p-4 and five', () => {
+    tile('text', { pinned: true, excerpt: 'palavra '.repeat(250).trim() });
+    const caption = screen.getByText(/^palavra/);
+    const box = caption.parentElement;
+    expect(box).toHaveClass(
+      'px-2',
+      'pt-8',
+      'pb-2',
+      'md:p-4',
+      'flex',
+      'items-center',
+      'justify-center',
+    );
+    expect(box).not.toHaveClass('p-2');
+    expect(caption).toHaveClass('line-clamp-3', 'md:line-clamp-5', 'text-sm', 'font-bold');
+    expect(caption).not.toHaveClass('line-clamp-4');
+  });
+
+  it('an unpinned text tile keeps p-2, md:p-4 and four lines, and a tile with pinned false is unpinned', () => {
+    for (const over of [{}, { pinned: false }]) {
+      tile('text', { ...over, excerpt: 'caption-text' });
+      const caption = screen.getByText('caption-text');
+      expect(caption.parentElement).toHaveClass('p-2', 'md:p-4');
+      expect(caption.parentElement).not.toHaveClass('pt-8');
+      expect(caption).toHaveClass('line-clamp-4', 'md:line-clamp-5');
+      expect(screen.queryByTestId('profile-post-tile-pin-chip')).toBeNull();
+      cleanup();
+    }
+  });
+
+  it.each(ALL_KINDS)('%s: an unpinned tile renders no pin chip and no left chip', (kind) => {
+    tile(kind);
+    expect(screen.queryByTestId('profile-post-tile-pin-chip')).toBeNull();
+    expect(anchor().querySelector('.left-2')).toBeNull();
+  });
+
+  it('a pinned author-only tile keeps its label and its spinner or glyph, and gains the chip', () => {
+    tile('processing', { pinned: true });
+    expect(anchor().textContent).toBe('label-processing');
+    const spinner = anchor().querySelector('.lucide-loader-circle');
+    expect(spinner).toHaveClass('motion-safe:animate-spin');
+    expect(screen.getAllByTestId('profile-post-tile-pin-chip')).toHaveLength(1);
+    cleanup();
+    tile('failed', { pinned: true });
+    expect(anchor().textContent).toBe('label-failed');
+    expect(anchor().querySelector('.lucide-video-off')).not.toBeNull();
+    expect(screen.getAllByTestId('profile-post-tile-pin-chip')).toHaveLength(1);
+  });
+
+  it('keeps the name, the press states, the undraggable image and the focus ring LAST, so it paints over the chip', () => {
+    tile('carousel', { pinned: true });
+    expect(anchor()).toHaveAttribute('aria-label', 'name-carousel');
+    expect(anchor()).toHaveClass(
+      'active:opacity-80',
+      'hover:opacity-90',
+      'motion-reduce:transition-none',
+    );
+    for (const image of anchor().querySelectorAll('img')) {
+      expect(image).toHaveAttribute('draggable', 'false');
+    }
+    const ring = screen.getByTestId('profile-post-tile-focus-ring');
+    const chip = screen.getByTestId('profile-post-tile-pin-chip');
+    expect(anchor().lastElementChild).toBe(ring);
+    // DOM order decides the paint order: the chip comes before the ring layer.
+    expect(chip.compareDocumentPosition(ring) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // The tile stays one plain anchor: no button, no long-press hook, nothing focusable inside.
+    expect(anchor().querySelectorAll('a, button, input, [tabindex]')).toHaveLength(0);
+  });
+
+  it('a failing poster or photo leaves the ground, the pin chip and a working link', () => {
+    tile('video', { pinned: true });
+    fireEvent.error(anchor().querySelector('img') as HTMLImageElement);
+    expect(anchor().querySelector('img')).toBeNull();
+    expect(screen.getAllByTestId('profile-post-tile-pin-chip')).toHaveLength(1);
+    expect(screen.getAllByTestId('profile-post-tile-chip')).toHaveLength(1);
+    expect(anchor()).toHaveClass('bg-bg-tertiary');
+    expect(anchor()).toHaveAttribute('href', '/post/post-video');
+    cleanup();
+    tile('photo', { pinned: true });
+    fireEvent.error(anchor().querySelector('img') as HTMLImageElement);
+    expect(anchor().querySelector('img')).toBeNull();
+    expect(screen.getAllByTestId('profile-post-tile-pin-chip')).toHaveLength(1);
+    expect(anchor()).toHaveAttribute('href', '/post/post-photo');
+  });
+
+  it('draws the chip with a photo still decoding: the neutral ground and fixed box with the chip in place', () => {
+    vi.spyOn(HTMLImageElement.prototype, 'naturalWidth', 'get').mockReturnValue(0);
+    tile('photo', { pinned: true });
+    expect(anchor()).toHaveClass('aspect-square', 'bg-bg-tertiary');
+    expect(screen.getAllByTestId('profile-post-tile-pin-chip')).toHaveLength(1);
+  });
+
+  it('puts no word of its own on a pinned tile: the glyph carries none (the name is the host prop)', () => {
+    for (const kind of ['photo', 'carousel', 'video', 'file'] as const) {
+      tile(kind, { pinned: true });
+      expect(anchor().textContent).toBe('');
+      cleanup();
+    }
+  });
+});
