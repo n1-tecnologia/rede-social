@@ -1653,6 +1653,13 @@
       "when": 1795797153483,
       "tag": "20261127163233_feed_author_grid_index",
       "breakpoints": true
+    },
+    {
+      "idx": 236,
+      "version": "7",
+      "when": 1796066748899,
+      "tag": "20261130192548_feed_post_pinned",
+      "breakpoints": true
     }
   ]
 }

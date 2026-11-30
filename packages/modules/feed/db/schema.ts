@@ -154,6 +154,16 @@ export const feedPosts = pgTable(
      * evidence of who removed what. Nothing writes it before plan 07.
      */
     deletedByUserId: uuid('deleted_by_user_id'),
+    /**
+     * 12.7 (PIN-01, D-918, D-923): the moment the author pinned the post to their own profile.
+     * A timestamp rather than a boolean so the grid can list the pinned posts most recently pinned
+     * first; null means not pinned. Written ONLY by the pin service of Phase 12.7, never by
+     * `updatePost` (so an edit never unpins) and never together with `edited_at` (so pinning never
+     * shows "editado"). Nullable, no default, no constraint (expand-only). The member update guard's
+     * allow-list carries it (migration `feed_member_update_allowlist_pinned`), otherwise a member
+     * author's own pin would raise 42501 while an admin's would work.
+     */
+    pinnedAt: timestamp('pinned_at', { withTimezone: true }),
   },
   (t) => [
     // FEED-02's list query verbatim, tie-breaker included, so `(created_at, id)` is a TOTAL order the
@@ -238,6 +248,15 @@ export const feedPosts = pgTable(
     index('feed_posts_tenant_author_created_idx')
       .on(t.tenantId, t.authorUserId, t.createdAt.desc().nullsFirst(), t.id.desc().nullsFirst())
       .where(sql`deleted_at is null`),
+    // 12.7 (PIN-02, D-918, D-923): serves the pinned branch of the author grid
+    // (`pinned_at desc, id desc`) and the limit count of the pin write. It holds only live pinned
+    // rows (a few per author), so it costs nothing to maintain; the 12.6 index above serves the rest
+    // of the grid and stays. The predicate is the LITERAL the statements write (only a literal lets
+    // the planner prove a partial index) and `.desc().nullsFirst()` on both key columns for the
+    // reason stated on the first index of this list.
+    index('feed_posts_tenant_author_pinned_idx')
+      .on(t.tenantId, t.authorUserId, t.pinnedAt.desc().nullsFirst(), t.id.desc().nullsFirst())
+      .where(sql`pinned_at is not null and deleted_at is null`),
     // ── 09-04 (SOCIAL-04, SOCIAL-10, EXPL-02): the THREE AUDIENCES get their own partial indexes. The
     // member timeline is far denser than the organization's (the spike's fixture: 20000 member posts
     // against 2400 organization posts), so an index that holds both makes Início walk and discard the
