@@ -224,3 +224,26 @@ describe('FeedList - the report and block rows follow the post riders (11-20, D-
     expect(screen.queryByRole('button', { name: /^block-/ })).toBeNull();
   });
 });
+
+describe('FeedList - the feed menu never offers the pin row (12.7, D-911)', () => {
+  it('a post whose view carries canPin and pinned opens a menu with no pin row', () => {
+    render(
+      <ToastProvider>
+        <FeedList
+          {...listProps({
+            initialItems: [{ ...item(), canPin: true as const, pinned: true as const }],
+            menu: {
+              labels: { ...MENU_LABELS, pin: 'pin-label', unpin: 'unpin-label' },
+              onDelete: vi.fn(async () => {}),
+            },
+          })}
+        />
+      </ToastProvider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'more-options-label' }));
+    // The author's own rows are there, the pin row is not: the list menu has no handler for it.
+    expect(screen.getByRole('button', { name: 'delete-label' })).toBeInTheDocument();
+    expect(screen.queryByText('pin-label')).toBeNull();
+    expect(screen.queryByText('unpin-label')).toBeNull();
+  });
+});

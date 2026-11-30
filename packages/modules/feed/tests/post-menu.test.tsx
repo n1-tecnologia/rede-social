@@ -393,4 +393,191 @@ describe('PostMenu - the pin row (12.7, D-911, D-912, UI-D-912, UI-D-913)', () =
     expect(onTogglePin).toHaveBeenCalledTimes(2);
     expect(onClose).toHaveBeenCalledTimes(1);
   });
+
+  it('R7: the wording is frozen for one open: a flip while open changes nothing, the next open shows the other', () => {
+    const handler = vi.fn().mockResolvedValue(undefined);
+    const props = (menuTarget: PostMenuTarget, open: boolean) => (
+      <PostMenu
+        open={open}
+        target={menuTarget}
+        onClose={vi.fn()}
+        onSharePost={vi.fn()}
+        labels={pinLabels}
+        onTogglePin={handler}
+      />
+    );
+    const { rerender } = render(props(target(own), true));
+    expect(screen.getByRole('button', { name: 'pin-label' })).toBeInTheDocument();
+
+    // The payload flips to pinned while the sheet is still open (the write in flight): the row holds.
+    rerender(props(target({ ...own, pinned: true }), true));
+    expect(screen.getByRole('button', { name: 'pin-label' })).toBeInTheDocument();
+    expect(screen.queryByText('unpin-label')).toBeNull();
+
+    // The sheet closes with the target still flipped. (The test sheet unmounts its content when closed, so the
+    // exit frames cannot be read here: the capture is on the rising edge only, which the reopen below proves.)
+    rerender(props(target({ ...own, pinned: true }), false));
+
+    // It opens again: the other wording shows.
+    rerender(props(target({ ...own, pinned: true }), true));
+    expect(screen.getByRole('button', { name: 'unpin-label' })).toBeInTheDocument();
+    expect(screen.queryByText('pin-label')).toBeNull();
+  });
+
+  it('R8: the mirror: a pinned post keeps the unpin wording while open and reopens as pin', () => {
+    const props = (menuTarget: PostMenuTarget, open: boolean) => (
+      <PostMenu
+        open={open}
+        target={menuTarget}
+        onClose={vi.fn()}
+        onSharePost={vi.fn()}
+        labels={pinLabels}
+        onTogglePin={vi.fn().mockResolvedValue(undefined)}
+      />
+    );
+    const { rerender } = render(props(target({ ...own, pinned: true }), true));
+    rerender(props(target(own), true));
+    expect(screen.getByRole('button', { name: 'unpin-label' })).toBeInTheDocument();
+    rerender(props(target(own), false));
+    rerender(props(target(own), true));
+    expect(screen.getByRole('button', { name: 'pin-label' })).toBeInTheDocument();
+  });
+
+  it('R9: the row returns to rest at the answer, before the sheet exits, and keeps the old wording until the next open', async () => {
+    const pending = deferred();
+    const onClose = vi.fn();
+    const onTogglePin = vi.fn().mockReturnValue(pending.promise);
+    const props = (menuTarget: PostMenuTarget) => (
+      <PostMenu
+        open
+        target={menuTarget}
+        onClose={onClose}
+        labels={pinLabels}
+        onTogglePin={onTogglePin}
+      />
+    );
+    const { rerender } = render(props(target(own)));
+    fireEvent.click(screen.getByRole('button', { name: 'pin-label' }));
+    // The host re-renders with the new state while the write is still in flight.
+    rerender(props(target({ ...own, pinned: true })));
+    expect(screen.getByRole('button', { name: 'pin-label' })).toHaveAttribute('aria-busy', 'true');
+
+    await act(async () => {
+      pending.resolve();
+    });
+    // Closed on the answer, the row already at rest with the OLD wording.
+    expect(onClose).toHaveBeenCalledTimes(1);
+    const row = screen.getByRole('button', { name: 'pin-label' });
+    expect(row).not.toHaveAttribute('aria-busy');
+  });
+
+  it('R10: a sheet dismissed while the write is in flight is not closed again by the late answer', async () => {
+    const pending = deferred();
+    const onClose = vi.fn();
+    const onTogglePin = vi.fn().mockReturnValue(pending.promise);
+    const props = (open: boolean) => (
+      <PostMenu
+        open={open}
+        target={target(own)}
+        onClose={onClose}
+        labels={pinLabels}
+        onTogglePin={onTogglePin}
+      />
+    );
+    const { rerender } = render(props(true));
+    fireEvent.click(screen.getByRole('button', { name: 'pin-label' }));
+    rerender(props(false));
+    await act(async () => {
+      pending.resolve();
+    });
+    expect(onTogglePin).toHaveBeenCalledTimes(1);
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  describe('no row, and never a disabled one', () => {
+    function pinRowsIn(
+      menuTarget: PostMenuTarget,
+      options: { handler?: boolean; labels?: PostMenuLabels } = {},
+    ) {
+      const { handler = true, labels = pinLabels } = options;
+      render(
+        <PostMenu
+          open
+          target={menuTarget}
+          onClose={vi.fn()}
+          onSharePost={vi.fn()}
+          onDelete={vi.fn().mockResolvedValue(undefined)}
+          labels={labels}
+          onTogglePin={handler ? vi.fn().mockResolvedValue(undefined) : undefined}
+        />,
+      );
+      return screen.queryAllByText(/^(pin|unpin)-label$/);
+    }
+
+    it('A1: no canPin (an older API, or a post that is not pinnable) draws no row', () => {
+      expect(pinRowsIn(target({ canManage: true, editHref: '/post/x/editar' }))).toHaveLength(0);
+      cleanup();
+      expect(
+        pinRowsIn(target({ canManage: true, editHref: '/post/x/editar', pinned: true })),
+      ).toHaveLength(0);
+    });
+
+    it('A2: canPin without the handler draws no row', () => {
+      expect(pinRowsIn(target(own), { handler: false })).toHaveLength(0);
+    });
+
+    it('A3: canPin without the pin label draws no row', () => {
+      expect(pinRowsIn(target(own), { labels: { ...LABELS, unpin: 'unpin-label' } })).toHaveLength(
+        0,
+      );
+    });
+
+    it('A4: canPin without the unpin label draws no row (even for an unpinned post)', () => {
+      expect(pinRowsIn(target(own), { labels: { ...LABELS, pin: 'pin-label' } })).toHaveLength(0);
+    });
+
+    it('A5: canManage without canPin (the author of an unpinnable post) draws no row', () => {
+      expect(
+        pinRowsIn(target({ canManage: true, editHref: '/post/x/editar', memberPost: true })),
+      ).toHaveLength(0);
+    });
+
+    it('A6: a moderation removal without canPin (a moderator on a member post) draws no row', () => {
+      expect(pinRowsIn(target({ removal: 'moderation', memberPost: true }))).toHaveLength(0);
+    });
+
+    it('A7: canManage false with every other rider present draws no row', () => {
+      expect(
+        pinRowsIn(
+          target({
+            canManage: false,
+            canReport: true,
+            canBlock: true,
+            authorName: 'Carla Nunes',
+            authorMembershipId: 'a1b2c3d4-0000-4000-8000-000000000001',
+          }),
+        ),
+      ).toHaveLength(0);
+    });
+  });
+
+  it('R11: an author whose target carries canManage, editHref and memberPost gets the row and the delete row stays last', () => {
+    renderPin(target({ ...own, memberPost: true }));
+    const names = screen.getAllByRole('button').map((node) => node.textContent);
+    expect(names).toContain('pin-label');
+    expect(names[names.length - 1]).toBe(LABELS.delete);
+    expect(names.indexOf('pin-label')).toBeLessThan(names.indexOf(LABELS.delete));
+  });
+
+  it('R12: the label wraps rather than clipping inside the 44px-minimum row, on the relative line height', () => {
+    renderPin(target(own));
+    const row = screen.getByRole('button', { name: 'pin-label' });
+    expect(row).toHaveClass('min-h-[44px]');
+    expect(row).toHaveClass('text-sm');
+    // A relative line height only: a fixed pixel one would clip a 200% text size.
+    expect(row.className).not.toMatch(/leading-\[/);
+    const label = screen.getByText('pin-label');
+    expect(label).toHaveClass('min-w-0');
+    expect(label).toHaveClass('break-words');
+  });
 });
