@@ -144,6 +144,8 @@
         "kind": "{kind, select, photo {foto} carousel {carrossel de fotos} video {vídeo} text {texto} link {link} file {arquivo} processing {vídeo em processamento} failed {vídeo com falha} other {publicação}}",
         "name": "Publicação de {name}, {kind}",
         "nameWithCaption": "Publicação de {name}, {kind}: {excerpt}",
+        "namePinned": "Publicação de {name}, {kind}, fixada",
+        "nameWithCaptionPinned": "Publicação de {name}, {kind}, fixada: {excerpt}",
         "processing": "Processando",
         "failed": "Falha no vídeo"
       },

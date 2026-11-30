@@ -168,7 +168,8 @@ describe('the profile.grid catalog', () => {
   it('every leaf under profile.grid is a non-empty string with balanced ICU braces', () => {
     const grid = raw('grid');
     const keys = leaves(grid);
-    expect(keys.length).toBe(19);
+    // 19 at Phase 12.6, plus the two pinned tile names of Phase 12.7 (namePinned, nameWithCaptionPinned).
+    expect(keys.length).toBe(21);
     for (const key of keys) {
       const value = raw(`grid.${key}`) as string;
       expect(typeof value, key).toBe('string');
@@ -228,6 +229,13 @@ describe('the profile.grid catalog', () => {
     expect(t('grid.tile.nameWithCaption', { name: 'Helena', kind: 'texto', excerpt: 'Oi' })).toBe(
       'Publicação de Helena, texto: Oi',
     );
+    // 12.7 (D-919): the pinned wordings; "fixada" is the UI-SPEC's only word for it.
+    expect(t('grid.tile.namePinned', { name: 'Helena', kind: 'foto' })).toBe(
+      'Publicação de Helena, foto, fixada',
+    );
+    expect(
+      t('grid.tile.nameWithCaptionPinned', { name: 'Helena', kind: 'texto', excerpt: 'Oi' }),
+    ).toBe('Publicação de Helena, texto, fixada: Oi');
   });
 
   it('no key the profile catalog held before this plan was removed, and the two grid keys are unchanged', () => {

@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { mediaPosterUrl } from '@rede-social/contracts/media';
 import { KERNEL_PERMISSIONS } from '@rede-social/contracts/moderation';
 import type { FeedPost, PostMediaItem } from '@rede-social/module-feed/contracts';
@@ -160,6 +162,8 @@ const t: TileTranslator = createTranslator({
           kind: '{kind, select, photo {foto} carousel {carrossel de fotos} video {vídeo} text {texto} link {link} file {arquivo} processing {vídeo em processamento} failed {vídeo com falha} other {publicação}}',
           name: 'Publicação de {name}, {kind}',
           nameWithCaption: 'Publicação de {name}, {kind}: {excerpt}',
+          namePinned: 'Publicação de {name}, {kind}, fixada',
+          nameWithCaptionPinned: 'Publicação de {name}, {kind}, fixada: {excerpt}',
         },
       },
     },
@@ -528,5 +532,79 @@ describe('gridTileView (GRID-19)', () => {
 
   it('a post with no media, no caption and no link never throws', () => {
     expect(gridTileView(post(), t)).toMatchObject({ kind: 'text', excerpt: '', photo: null });
+  });
+});
+
+describe('the pinned tile (12.7, D-919, D-925, UIC-12, UIC-13)', () => {
+  const pinned = (over: Partial<FeedPost> = {}) => post({ pinned: true, ...over });
+
+  it.each([
+    ['photo', 'foto'],
+    ['carousel', 'carrossel de fotos'],
+    ['video', 'vídeo'],
+    ['text', 'texto'],
+    ['link', 'link'],
+    ['file', 'arquivo'],
+    ['processing', 'vídeo em processamento'],
+    ['failed', 'vídeo com falha'],
+  ] as const)('a pinned %s tile without a caption says "fixada" after the kind', (kind, word) => {
+    expect(tileName(pinned(), kind, t)).toBe(`Publicação de Helena Küster, ${word}, fixada`);
+  });
+
+  it.each([
+    ['photo', 'foto'],
+    ['carousel', 'carrossel de fotos'],
+    ['video', 'vídeo'],
+    ['text', 'texto'],
+    ['link', 'link'],
+    ['file', 'arquivo'],
+  ] as const)('a pinned %s tile with a caption puts "fixada" before the colon', (kind, word) => {
+    expect(tileName(pinned({ caption: 'Bom dia,\npessoal' }), kind, t)).toBe(
+      `Publicação de Helena Küster, ${word}, fixada: Bom dia, pessoal`,
+    );
+  });
+
+  it('UIC-12: "fixada" sits outside the 120-grapheme cap; a 200-character caption is still cut on a word boundary', () => {
+    const caption = 'palavra '.repeat(25).trim(); // 199 characters
+    const name = tileName(pinned({ caption }), 'text', t);
+    expect(name.startsWith('Publicação de Helena Küster, texto, fixada: ')).toBe(true);
+    const excerpt = name.slice(name.indexOf(': ') + 2);
+    expect(Array.from(new Intl.Segmenter().segment(excerpt)).length).toBeLessThanOrEqual(120);
+    expect(excerpt.split(' ').every((word) => word === 'palavra')).toBe(true);
+    expect(excerpt).toBe(tileExcerpt(caption));
+  });
+
+  it('an unpinned tile (no key, or a payload of an older API) keeps the Phase 12.6 name byte for byte', () => {
+    expect(tileName(post(), 'text', t)).toBe('Publicação de Helena Küster, texto');
+    expect(tileName(post({ caption: 'oi' }), 'text', t)).toBe(
+      'Publicação de Helena Küster, texto: oi',
+    );
+  });
+
+  it('gridTileView carries pinned: true for a pinned payload and its name says fixada', () => {
+    const view = gridTileView(pinned({ caption: 'só texto' }), t);
+    expect(view.pinned).toBe(true);
+    expect(view.name).toBe('Publicação de Helena Küster, texto, fixada: só texto');
+    expect(view.excerpt).toBe('só texto');
+  });
+
+  it('gridTileView has NO pinned key (not false) for an unpinned or an older payload', () => {
+    for (const input of [
+      post({ caption: 'oi' }),
+      post({ mediaKind: 'gallery', media: [photo()] }),
+    ]) {
+      const view = gridTileView(input, t);
+      expect('pinned' in view).toBe(false);
+      expect(Object.keys(view).sort()).toEqual(
+        ['excerpt', 'href', 'id', 'kind', 'name', 'photo', 'posterSrc'].sort(),
+      );
+    }
+  });
+
+  it("nothing in the file sorts, reorders or counts pins: the order is the API's (UI-D-917)", () => {
+    const source = readFileSync(join(process.cwd(), 'lib', 'profile-grid-view.ts'), 'utf8');
+    expect(source).not.toMatch(/\.sort\(|\.toSorted\(|\.reverse\(|\.toReversed\(/);
+    expect(source).not.toMatch(/filter\([^)]*pinned/);
+    expect(source).not.toMatch(/pinnedCount|countPinned|\.length[^;\n]*pinned/);
   });
 });

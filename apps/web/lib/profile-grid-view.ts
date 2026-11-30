@@ -12,6 +12,10 @@ import { SOCIAL_PERMISSIONS } from '@rede-social/module-social/contracts';
  * The web never decides what a viewer may SEE: the API answers open, locked, hidden or unavailable
  * and `loadProfileGrid` maps those. Everything here is either "should this screen ASK at all"
  * (`profileGridAsk`) or "how does this post draw" (the tile functions).
+ *
+ * 12.7 (D-919, D-925): the ORDER of the posts is the API's (pinned first, then the rest newest first).
+ * Nothing in this file sorts, reorders or counts pins: a tile says "fixada" only when its payload says
+ * `pinned`, and a payload with no such key (an API older than the web) draws exactly what Phase 12.6 drew.
  */
 
 /** Whose profile the screen draws: the caller's own (`/perfil`) or another member's. */
@@ -112,6 +116,11 @@ export type ProfileGridTileView = {
   posterSrc: string | null;
   /** The caption excerpt a `text`, `link` or `file` tile draws; empty for every other kind. */
   excerpt: string;
+  /**
+   * 12.7 (D-919): present, and `true`, ONLY for a tile whose payload says `pinned`. The key is absent (never
+   * `false`) for every other tile, so an unpinned tile's view is what Phase 12.6 produced.
+   */
+  pinned?: true;
 };
 
 const GRAPHEMES = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
@@ -187,11 +196,20 @@ export function tileKind(post: FeedPost): TileKindName {
  * caption, "Publicação de {name}, {kind}: {excerpt}", where {kind} is the word the `grid.tile.kind` select
  * gives. The wording is the catalog's (`grid.tile.*` of the `profile` namespace); the author's display name is interpolated WHOLE, so a screen reader hears one
  * name however long it is, and the name never carries a count, a date or a community.
+ *
+ * 12.7 (D-919, UI-D-916): a post whose payload says `pinned` adds ", fixada" after the kind (the keys
+ * `grid.tile.namePinned` and `grid.tile.nameWithCaptionPinned`). The word sits OUTSIDE the excerpt, whose
+ * 120-grapheme cap is untouched, so it is never cut off. The two unpinned branches run exactly as before.
  */
 export function tileName(post: FeedPost, kind: TileKindName, t: TileTranslator): string {
   // The kind word is its own ICU select (`grid.tile.kind`), so the two sentences share one vocabulary.
   const values = { name: post.author.displayName, kind: t('grid.tile.kind', { kind }) };
   const excerpt = tileExcerpt(post.caption);
+  if (post.pinned === true) {
+    return excerpt === ''
+      ? t('grid.tile.namePinned', values)
+      : t('grid.tile.nameWithCaptionPinned', { ...values, excerpt });
+  }
   return excerpt === ''
     ? t('grid.tile.name', values)
     : t('grid.tile.nameWithCaption', { ...values, excerpt });
@@ -216,5 +234,7 @@ export function gridTileView(post: FeedPost, t: TileTranslator): ProfileGridTile
     photo: image ? { assetId: image.assetId, variantWidths: image.variantWidths } : null,
     posterSrc: video ? mediaPosterUrl(video.assetId) : null,
     excerpt: kind === 'text' || kind === 'link' || kind === 'file' ? tileExcerpt(post.caption) : '',
+    // 12.7 (D-919): only when the payload says so; absent (not false) for every other tile.
+    ...(post.pinned === true ? { pinned: true as const } : {}),
   };
 }
