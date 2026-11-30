@@ -2421,7 +2421,7 @@ Plans:
   4. Everyone who may see the grid sees the pinned posts first by the unchanged Phase 12.6 access gate: the lock block hides everything, and a post a viewer cannot open (a locked community, an unfinished video, a blocked author) is no tile, leaves no gap and reveals no pin; Início, Explorar, Reels, communities and the post page keep their order and show nothing new.
   5. The release is expand-only and ordered (migrations on every project, then the web, then the API and worker): an older web or API degrades to today's grid with no pin and no row, tenant isolation holds on both routes with a cross-tenant negative test, and every proof only the owner can run (the phone walk, the sketch approval, the first-day checks) is a pending row of the ledger.
 
-**Plans:** 5/9 plans executed
+**Plans:** 6/9 plans executed
 
 Plans:
 
@@ -2444,7 +2444,7 @@ Plans:
 
 **Wave 5** *(blocked on Wave 4 completion)*
 
-- [ ] 12.7-06-PLAN.md — The module UI: the pin row and its busy state in `PostMenu`, the pinned tile's top-left chip and text clearance (gated on sketch 028)
+- [x] 12.7-06-PLAN.md — The module UI: the pin row and its busy state in `PostMenu`, the pinned tile's top-left chip and text clearance (gated on sketch 028)
 
 **Wave 6** *(blocked on Wave 5 completion)*
 
@@ -2589,7 +2589,7 @@ Phases execute in numeric order: 1 -> 2 -> 3 -> 4 -> 5 -> 05.1 -> 05.2 -> 05.3 -
 | 12.4. Abertura de chamado no suporte (INSERTED) | 22/22 | In Progress|  |
 | 12.5. Mensagem de voz no chat (INSERTED) | 18/18 | Complete    | 2026-11-17 |
 | 12.6. Grade de publicações no perfil (INSERTED) | 11/11 | Complete    | 2026-11-27 |
-| 12.7. Fixar publicações no próprio perfil (INSERTED) | 5/9 | In Progress|  |
+| 12.7. Fixar publicações no próprio perfil (INSERTED) | 6/9 | In Progress|  |
 | 13. App nativo iOS e Android por tenant (white-label) | 13/32 | In Progress|  |
 
 ---
