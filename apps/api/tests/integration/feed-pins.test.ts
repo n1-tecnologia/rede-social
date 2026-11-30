@@ -707,3 +707,318 @@ describe('pin payload facts', () => {
     await pinned200(await unpin(post.id, people.pay.token), 'cleanup', false);
   });
 });
+
+type Read = { status: number; body: Record<string, unknown> };
+
+async function readRaw(postId: string, token: string): Promise<Read> {
+  const res = await readPost(postId, token);
+  return { status: res.status, body: (await res.json()) as Record<string, unknown> };
+}
+
+/** The keys of a payload with the two 12.7 keys taken out: what a pin must never change on the wire. */
+const keysWithoutPinFacts = (body: Record<string, unknown>): string[] =>
+  Object.keys(body)
+    .filter((k) => k !== 'canPin' && k !== 'pinned')
+    .sort();
+
+/**
+ * PIN-16, the loop: reads `postId` as `token`, then asks the ROUTE the same question. A read that carried `canPin` must
+ * be accepted by the `PUT` (200; a pin the loop made is taken down again), a read that did not must be refused (the bare
+ * 404, or 403 for a member whose `social` module is off). The expectation never reads `canManage`.
+ */
+async function agree(
+  label: string,
+  postId: string,
+  token: string,
+  refusal: 404 | 403 = 404,
+): Promise<boolean> {
+  const read = await readRaw(postId, token);
+  const carried = read.status === 200 && read.body.canPin === true;
+  const wasPinned = read.status === 200 && read.body.pinned === true;
+  if (read.status === 200) feedPostSchema.parse(read.body);
+  const res = await pin(postId, token);
+  if (carried) {
+    await pinned200(res, `${label}: canPin was offered, the write must accept`);
+    if (!wasPinned) await pinned200(await unpin(postId, token), `${label}: undo`, false);
+  } else if (refusal === 404) {
+    await bare404(res, `${label}: no canPin, the write must refuse`);
+  } else {
+    expect(res.status, `${label}: no canPin, the write must refuse`).toBe(refusal);
+  }
+  // D-913: the datum never rides a read that does not carry canPin, and `pinned` only rides the author's own.
+  if (!carried) expect(read.body.canPin, label).toBeUndefined();
+  return carried;
+}
+
+/** An organization community, open to every member (communities must be on while this runs). */
+async function openCommunity(name: string): Promise<string> {
+  const created = await request('/v1/communities', tokens.labAdmin, {
+    method: 'POST',
+    body: JSON.stringify({ name: `${PREFIX}${name}` }),
+  });
+  expect(created.status, `community -> ${await created.clone().text()}`).toBe(201);
+  return ((await created.json()) as { id: string }).id;
+}
+
+async function communityPost(
+  authorUserId: string,
+  communityId: string,
+  caption: string,
+): Promise<string> {
+  const [row] = await adminSql<{ id: string }[]>`
+    insert into public.feed_posts (tenant_id, author_user_id, caption, visibility, community_id)
+    values (${labTenantId}::uuid, ${authorUserId}::uuid, ${caption}, 'tenant', ${communityId}::uuid)
+    returning id::text as id`;
+  return row?.id ?? '';
+}
+
+describe('pin payload facts, authors', () => {
+  it('1. D-912, D-913: a member author on their own post, a pinned post, and the admin on an organization post (also with social off) carry canPin; the key set moves only by the two keys', async () => {
+    const own = await textPost(people.pay.userId, `${PREFIX}fatos do autor`);
+    const before = await readRaw(own, people.pay.token);
+    expect(before.status).toBe(200);
+    expect(before.body.canPin).toBe(true);
+    expect(before.body.pinned).toBeUndefined();
+
+    await pinned200(await pin(own, people.pay.token), 'pin');
+    const after = await readRaw(own, people.pay.token);
+    expect(after.body.pinned).toBe(true);
+    expect(after.body.canPin).toBe(true);
+    // The pin changes nothing else on the wire: same keys beside the two, and no timestamp of the pin.
+    expect(keysWithoutPinFacts(after.body)).toEqual(keysWithoutPinFacts(before.body));
+    expect(Object.keys(after.body).sort()).toEqual(
+      [...keysWithoutPinFacts(before.body), 'canPin', 'pinned'].sort(),
+    );
+    expect(JSON.stringify(after.body)).not.toMatch(/pinned_?[aA]t|pinnedMoment|pinned_moment/);
+    feedPostSchema.parse(after.body);
+    await pinned200(await unpin(own, people.pay.token), 'unpin', false);
+
+    const org = await publish(tokens.labAdmin, `${PREFIX}org do autor`);
+    const orgRead = await readRaw(org.id, tokens.labAdmin);
+    expect(orgRead.body.canPin).toBe(true);
+    expect(orgRead.body.pinned).toBeUndefined();
+    // D-914: the admin is not a `member`, so switching `social` off keeps the datum.
+    const restore = await setLabModule('social', false);
+    try {
+      const off = await readRaw(org.id, tokens.labAdmin);
+      expect(off.status).toBe(200);
+      expect(off.body.canPin).toBe(true);
+    } finally {
+      await restore();
+    }
+  });
+
+  it('2. D-912: a pinned post carries pinned and canPin, and still does after its video went back to processing (unpinning stays offered)', async () => {
+    const { postId, assetId } = await videoPost(
+      people.payvid.userId,
+      `${PREFIX}vídeo fixado`,
+      'ready',
+    );
+    await pinned200(await pin(postId, people.payvid.token), 'pin a ready video');
+    const ready = await readRaw(postId, people.payvid.token);
+    expect(ready.body).toMatchObject({ pinned: true, canPin: true });
+
+    await adminSql`update public.media_assets set status = 'processing' where id = ${assetId}::uuid`;
+    const processing = await readRaw(postId, people.payvid.token);
+    expect(processing.status, JSON.stringify(processing.body)).toBe(200);
+    expect(processing.body).toMatchObject({ pinned: true, canPin: true });
+    // The unpin is accepted for it (the datum and the route agree), and afterwards the post is not pinnable.
+    await pinned200(await unpin(postId, people.payvid.token), 'unpin the processing video', false);
+    const unpinned = await readRaw(postId, people.payvid.token);
+    expect(unpinned.body.canPin).toBeUndefined();
+    expect(unpinned.body.pinned).toBeUndefined();
+    await bare404(await pin(postId, people.payvid.token), 'a new pin on a processing video');
+  });
+});
+
+describe('pin payload facts, never', () => {
+  it('1. UIC-05, T-12.7-22: two admins, a follower and a stranger on a member’s post carry neither key, even while the post is pinned', async () => {
+    const post = await textPost(people.pay.userId, `${PREFIX}fatos de quem não é autor`);
+    const orgPost = await publish(tokens.labAdmin, `${PREFIX}org lida por outro admin`);
+    // `fan` already follows `pay` (the tracer); `other` does not and reads the organization post only.
+    await pinned200(await pin(post, people.pay.token), 'author pins');
+    await pinned200(await pin(orgPost.id, tokens.labAdmin), 'admin pins its own');
+    const asAuthor = await readRaw(post, people.pay.token);
+    try {
+      for (const [who, token, id] of [
+        ['lab admin on a member post', tokens.labAdmin, post],
+        ['second admin on a member post', people.admin2.token, post],
+        ['follower', people.fan.token, post],
+        ['second admin on the admin’s organization post', people.admin2.token, orgPost.id],
+        ['a member on the organization post', people.other.token, orgPost.id],
+      ] as const) {
+        const read = await readRaw(id, token);
+        expect(read.status, `${who} -> ${JSON.stringify(read.body)}`).toBe(200);
+        expect('canPin' in read.body, who).toBe(false);
+        expect('pinned' in read.body, who).toBe(false);
+        // The key set is the author's own minus the two keys: nothing else is new.
+        if (id === post) {
+          expect(Object.keys(read.body).sort(), who).toEqual(
+            [
+              ...keysWithoutPinFacts(asAuthor.body),
+              ...(who === 'follower' ? [] : ['removal']),
+            ].sort(),
+          );
+        }
+      }
+    } finally {
+      await pinned200(await unpin(post, people.pay.token), 'unpin', false);
+      await pinned200(
+        await unpin(orgPost.id, tokens.labAdmin),
+        'unpin the organization post',
+        false,
+      );
+    }
+  });
+
+  it('2. UIC-05: a post another member reads through the community gate carries neither key for them', async () => {
+    const restoreCommunities = await withCommunitiesEnabled('lab');
+    try {
+      const communityId = await openCommunity('comunidade aberta');
+      const post = await communityPost(people.paycap.userId, communityId, `${PREFIX}post aberto`);
+      const other = await readRaw(post, people.other.token);
+      expect(other.status, JSON.stringify(other.body)).toBe(200);
+      expect('canPin' in other.body).toBe(false);
+      expect('pinned' in other.body).toBe(false);
+      // Positive control: the author of the same post is offered the pin.
+      expect((await readRaw(post, people.paycap.token)).body.canPin).toBe(true);
+    } finally {
+      await restoreCommunities();
+      moduleFlags.invalidate(labTenantId);
+    }
+  });
+});
+
+describe('pin payload facts, refusals', () => {
+  it('1. D-914: a video post still processing carries no canPin and the write is the bare 404', async () => {
+    const processing = await videoPost(
+      people.payvid.userId,
+      `${PREFIX}vídeo em processamento`,
+      'processing',
+    );
+    const read = await readRaw(processing.postId, people.payvid.token);
+    expect(read.status, JSON.stringify(read.body)).toBe(200);
+    expect('canPin' in read.body).toBe(false);
+    await bare404(await pin(processing.postId, people.payvid.token), 'pin a processing video');
+  });
+
+  it('2. D-914: a community post while `communities` is off carries no canPin and the write is the bare 404', async () => {
+    const restoreCommunities = await withCommunitiesEnabled('lab');
+    let postId = '';
+    try {
+      postId = await communityPost(
+        people.paycap.userId,
+        await openCommunity('comunidade desligada'),
+        `${PREFIX}post na comunidade desligada`,
+      );
+      expect((await readRaw(postId, people.paycap.token)).body.canPin).toBe(true);
+      const restoreOff = await setLabModule('communities', false);
+      try {
+        const off = await readRaw(postId, people.paycap.token);
+        // Either the page is gone with the module or it is served without the datum; never with it.
+        expect('canPin' in off.body).toBe(false);
+        await bare404(await pin(postId, people.paycap.token), 'pin with communities off');
+      } finally {
+        await restoreOff();
+      }
+    } finally {
+      await restoreCommunities();
+      moduleFlags.invalidate(labTenantId);
+    }
+  });
+
+  it('3. D-914: a member author with `social` switched off carries no canPin (the write is 403)', async () => {
+    const own = await textPost(people.paynosocial.userId, `${PREFIX}post sem social`);
+    expect((await readRaw(own, people.paynosocial.token)).body.canPin).toBe(true);
+    const restore = await setLabModule('social', false);
+    try {
+      const off = await readRaw(own, people.paynosocial.token);
+      // With `social` off the member's own post page is the bare 404 (RLS hides member posts), so the literal false of
+      // `can_pin` is defence in depth: the datum cannot ride a page that is not served.
+      expect(off.status, JSON.stringify(off.body)).toBe(404);
+      expect('canPin' in off.body, JSON.stringify(off.body)).toBe(false);
+      expect('pinned' in off.body).toBe(false);
+      expect((await pin(own, people.paynosocial.token)).status).toBe(403);
+    } finally {
+      await restore();
+    }
+    expect((await readRaw(own, people.paynosocial.token)).body.canPin).toBe(true);
+  });
+});
+
+describe('pin payload facts, datum equals write', () => {
+  it('1. PIN-16: for every fixture, canPin is present exactly when the PUT succeeds, and absent exactly when it is refused', async () => {
+    const restoreCommunities = await withCommunitiesEnabled('lab');
+    const created: string[] = [];
+    try {
+      const memberPost = await textPost(people.pay.userId, `${PREFIX}laço post do membro`);
+      const pinnedPost = await textPost(people.pay.userId, `${PREFIX}laço post fixado`);
+      await adminSql`update public.feed_posts set pinned_at = now() where id = ${pinnedPost}::uuid`;
+      const orgPost = (await publish(tokens.labAdmin, `${PREFIX}laço post da organização`)).id;
+      const processing = await videoPost(
+        people.payvid.userId,
+        `${PREFIX}laço vídeo processando`,
+        'processing',
+      );
+      const readyVideo = await videoPost(
+        people.payvid.userId,
+        `${PREFIX}laço vídeo pronto`,
+        'ready',
+      );
+      const communityId = await openCommunity('comunidade do laço');
+      const communityPostId = await communityPost(
+        people.paycap.userId,
+        communityId,
+        `${PREFIX}laço post de comunidade`,
+      );
+      created.push(memberPost);
+
+      // (label, post, reader token, expected)
+      const fixtures: [string, string, string, boolean][] = [
+        ['member post, its author', memberPost, people.pay.token, true],
+        ['pinned post, its author', pinnedPost, people.pay.token, true],
+        ['admin organization post, the admin', orgPost, tokens.labAdmin, true],
+        ['processing video, its author', processing.postId, people.payvid.token, false],
+        ['ready video, its author', readyVideo.postId, people.payvid.token, true],
+        ['community post, communities on, its author', communityPostId, people.paycap.token, true],
+        ['admin on a member post', memberPost, tokens.labAdmin, false],
+        ['second admin on a member post', memberPost, people.admin2.token, false],
+        ['second admin on the organization post', orgPost, people.admin2.token, false],
+        ['follower on a member post', memberPost, people.fan.token, false],
+        ['another member on the community post', communityPostId, people.other.token, false],
+      ];
+      for (const [label, id, token, expected] of fixtures) {
+        expect(await agree(label, id, token), label).toBe(expected);
+      }
+
+      // The community post while `communities` is off.
+      const restoreOff = await setLabModule('communities', false);
+      try {
+        expect(
+          await agree(
+            'community post, communities off, its author',
+            communityPostId,
+            people.paycap.token,
+          ),
+        ).toBe(false);
+      } finally {
+        await restoreOff();
+      }
+
+      // A member with `social` off: the datum is absent and the write is the 403.
+      const restoreSocial = await setLabModule('social', false);
+      try {
+        expect(await agree('member, social off', memberPost, people.pay.token, 403)).toBe(false);
+        // An admin keeps both with social off.
+        expect(await agree('admin, social off', orgPost, tokens.labAdmin)).toBe(true);
+      } finally {
+        await restoreSocial();
+      }
+      // The pinned post was left as the fixture made it (the loop never unpins what it did not pin).
+      expect((await stored(pinnedPost)).pinnedAt).not.toBeNull();
+    } finally {
+      await restoreCommunities();
+      moduleFlags.invalidate(labTenantId);
+    }
+  });
+});
