@@ -2131,3 +2131,477 @@ describe('author grid pinned tracer', () => {
     expect(own.nextCursor).toBe(page1.nextCursor);
   });
 });
+
+type PinLabel =
+  | 'author'
+  | 'fan'
+  | 'stranger'
+  | 'pager'
+  | 'pfan'
+  | 'video'
+  | 'vfan'
+  | 'buyer'
+  | 'locked'
+  | 'entitled'
+  | 'blocker'
+  | 'zero'
+  | 'zfan';
+
+/** The newest-first ids with the pinned ones (given latest pin first) moved to the front: the documented order. */
+const pinnedFirst = (newestFirst: string[], pinnedLatestFirst: string[]): string[] => [
+  ...pinnedLatestFirst,
+  ...newestFirst.filter((id) => !pinnedLatestFirst.includes(id)),
+];
+
+describe('author grid pinned', () => {
+  const px = {} as Record<PinLabel, Person>;
+  let restoreStore: () => Promise<void> = async () => {};
+  let restoreCommunities: () => Promise<void> = async () => {};
+  const fx = {
+    org: '',
+    product: '',
+    communityPost: '',
+    outside: [] as string[],
+    authorPosts: [] as string[],
+    authorPins: [] as string[],
+    pagerPosts: [] as string[],
+    videoPosts: [] as string[],
+    processing: '',
+    ready: '',
+    orgNotice: '',
+  };
+
+  const gridPage = async (membershipId: string, token: string, extra = '&limit=24') =>
+    pageOf(await grid(membershipId, token, extra), 'pinned grid');
+  const pinKeys = (page: FeedPage): boolean[] => page.items.map((item) => 'pinned' in item);
+  const countFor = async (membershipId: string, token: string) =>
+    countOf(await countRoute(membershipId, token), 'count');
+
+  beforeAll(async () => {
+    restoreStore = await withStoreEnabled('lab');
+    restoreCommunities = await withCommunitiesEnabled('lab');
+    for (const label of [
+      'author',
+      'fan',
+      'stranger',
+      'pager',
+      'pfan',
+      'video',
+      'vfan',
+      'buyer',
+      'locked',
+      'entitled',
+      'blocker',
+      'zero',
+      'zfan',
+    ] as const) {
+      px[label] = await makePinPerson(label);
+    }
+    for (const [from, target] of [
+      ['fan', 'author'],
+      ['blocker', 'author'],
+      ['pfan', 'pager'],
+      ['vfan', 'video'],
+      ['locked', 'buyer'],
+      ['entitled', 'buyer'],
+      ['zfan', 'zero'],
+    ] as const) {
+      expect((await follow(px[from], px[target])).status, `${from} follows ${target}`).toBe(200);
+    }
+
+    // The viewer-matrix author: five posts, three pinned (the pin moments are set, latest pin first below).
+    fx.authorPosts = await pinPosts(px.author.userId, 5, 'autora');
+    const [p0, p1, p2] = [
+      fx.authorPosts[4] ?? '',
+      fx.authorPosts[2] ?? '',
+      fx.authorPosts[0] ?? '',
+    ];
+    await pinRaw(p0, 300);
+    await pinRaw(p1, 200);
+    await pinRaw(p2, 100);
+    fx.authorPins = [p2, p1, p0];
+
+    // The paging author: sixty posts (the pins are added case by case).
+    fx.pagerPosts = await pinPosts(px.pager.userId, 60, 'paginas');
+    // The zero-pin author: four posts for the limit-1 walk.
+    await pinPosts(px.zero.userId, 4, 'zero');
+
+    // The video author: thirty plain posts, a READY video and a PROCESSING video (the last one pinned later).
+    fx.videoPosts = await pinPosts(px.video.userId, 30, 'video');
+    fx.ready = (
+      await videoPost({
+        authorUserId: px.video.userId,
+        caption: `${PIN_PREFIX}video pronto`,
+        status: 'ready',
+        createdAt: hoursAgo(0.5),
+      })
+    ).postId;
+    fx.processing = (
+      await videoPost({
+        authorUserId: px.video.userId,
+        caption: `${PIN_PREFIX}video processando`,
+        status: 'processing',
+        createdAt: hoursAgo(0.4),
+      })
+    ).postId;
+    await pinRaw(fx.ready, 50);
+    await pinRaw(fx.processing, 10);
+
+    // The buyer: an ORGANIZATION community behind a product, 28 posts outside it and one PINNED post inside it.
+    const org = await request('/v1/communities', tokens.labAdmin, {
+      method: 'POST',
+      body: JSON.stringify({ name: `${PIN_PREFIX}org` }),
+    });
+    expect(org.status, 'organization community').toBe(201);
+    fx.org = ((await org.json()) as { id: string }).id;
+    const product = await request('/v1/store/products', tokens.labAdmin, {
+      method: 'POST',
+      body: JSON.stringify({
+        name: `${PIN_PREFIX}produto`,
+        priceCents: 1990,
+        communityIds: [fx.org],
+      }),
+    });
+    expect(product.status, `product -> ${await product.clone().text()}`).toBe(201);
+    fx.product = ((await product.json()) as { id: string }).id;
+    for (const who of [px.buyer, px.entitled]) {
+      const bought = await request(`/v1/store/products/${fx.product}/purchase`, who.token, {
+        method: 'POST',
+        body: JSON.stringify({ expectedAmountCents: 1990 }),
+      });
+      expect(bought.status, `purchase -> ${await bought.clone().text()}`).toBe(200);
+    }
+    fx.outside = await pinPosts(px.buyer.userId, 28, 'comprador', 3);
+    const [inCommunity] = await adminSql<{ id: string }[]>`
+      insert into public.feed_posts
+        (tenant_id, author_user_id, caption, visibility, community_id, created_at)
+      values (${labTenantId}::uuid, ${px.buyer.userId}::uuid, ${`${PIN_PREFIX}na comunidade`},
+              'community', ${fx.org}::uuid, now() - interval '1 hour')
+      returning id::text as id`;
+    fx.communityPost = inCommunity?.id ?? '';
+    await pinRaw(fx.communityPost, 30);
+
+    // An organization post of the lab admin, pinned on the admin's own grid.
+    const [notice] = await adminSql<{ id: string }[]>`
+      insert into public.feed_posts (tenant_id, author_user_id, caption, visibility, created_at)
+      values (${labTenantId}::uuid, ${staff.adminUserId}::uuid, ${`${PIN_PREFIX}aviso fixado`},
+              'tenant', now() - interval '1 hour')
+      returning id::text as id`;
+    fx.orgNotice = notice?.id ?? '';
+    await pinRaw(fx.orgNotice, 20);
+  });
+
+  afterAll(async () => {
+    await restoreCommunities();
+    await restoreStore();
+  });
+
+  // ---- VIEWER MATRIX (PIN-13, D-920, UIC-15, T-12.7-14) ------------------------------------------------------------
+
+  it('1. D-920, PIN-11, PIN-13: the author, a follower and the moderator read the three pins first (latest pin first), each with pinned: true, the moderator with no removal mark', async () => {
+    const rest = fx.authorPosts.filter((id) => !fx.authorPins.includes(id));
+    const expected = [...fx.authorPins, ...rest];
+    for (const [name, token] of [
+      ['follower', px.fan.token],
+      ['author', px.author.token],
+      ['moderator', tokens.labAdmin],
+    ] as const) {
+      const page = await gridPage(px.author.membershipId, token);
+      expect(ids(page.items), name).toEqual(expected);
+      expect(pinKeys(page), name).toEqual([true, true, true, false, false]);
+      for (const item of page.items.slice(0, 3)) expect(item.pinned, name).toBe(true);
+      for (const item of page.items) expect('removal' in item, name).toBe(false);
+      expect(page.nextCursor, name).toBeNull();
+    }
+  });
+
+  it('2. UIC-15, T-12.7-14: a stranger gets 403 whose details are exactly { access: "follow_required" } and a body with no pin fact; a support user the bare 403', async () => {
+    const res = await grid(px.author.membershipId, px.stranger.token);
+    const text = await res.clone().text();
+    const lockText = await bodyText(res.clone());
+    const body = await lockOf(res, 'stranger');
+    expect(body.error.details).toEqual({ access: 'follow_required' });
+    expect(Object.keys(body.error.details ?? {})).toEqual(['access']);
+    expect(text).not.toContain('pinned');
+    expect(text).not.toContain(PIN_PREFIX);
+    // The lock of an author WITH pins is byte for byte the lock of an author with none.
+    const plain = await grid(px.zero.membershipId, px.stranger.token);
+    expect(lockText).toBe(await bodyText(plain));
+
+    const support = await grid(px.author.membershipId, tokens.labSupport);
+    expect(support.status).toBe(403);
+    const supportBody = (await support.json()) as Envelope;
+    expect(supportBody.error.code).toBe('FORBIDDEN');
+    expect(supportBody.error.details).toBeUndefined();
+  });
+
+  it('3. T-12.6-23, D-920: a viewer who blocked the author reads the lock with no pin fact; another tenant’s id is the bare 404 and a foreign host is refused first', async () => {
+    const block = await request('/v1/blocks', px.blocker.token, {
+      method: 'POST',
+      body: JSON.stringify({ userId: px.author.userId }),
+    });
+    expect(block.status).toBeLessThan(300);
+    try {
+      const blocked = await grid(px.author.membershipId, px.blocker.token);
+      const text = await blocked.clone().text();
+      await lockOf(blocked, 'blocker');
+      expect(text).not.toContain('pinned');
+      expect(text.toLowerCase()).not.toContain('block');
+    } finally {
+      const unblock = await request(`/v1/blocks/${px.author.userId}`, px.blocker.token, {
+        method: 'DELETE',
+      });
+      expect(unblock.status).toBeLessThan(300);
+    }
+
+    const [demoTenant] = await adminSql<{ id: string }[]>`
+      select id::text as id from public.tenants where slug = 'rede-demo'`;
+    const [demo] = await adminSql<{ id: string }[]>`
+      select m.id::text as id from public.memberships m
+        join public.users u on u.id = m.user_id
+       where m.tenant_id = ${demoTenant?.id ?? ''}::uuid and u.email = 'member@rede-demo.local'`;
+    const unknown = await bodyText(await grid(UNKNOWN_UUID, px.fan.token));
+    const foreign = await grid(demo?.id ?? UNKNOWN_UUID, px.fan.token);
+    expect(foreign.status).toBe(404);
+    expect(await bodyText(foreign)).toBe(unknown);
+    const mismatch = await grid(px.author.membershipId, px.fan.token, '', HOSTS.demo);
+    expect(mismatch.status).toBe(403);
+    expect(((await mismatch.json()) as Envelope).error.code).toBe('TENANT_HOST_MISMATCH');
+  });
+
+  it('4. D-900: with social off a member target is 404 MODULE_DISABLED, pinned or not; the admin’s own grid stays open and lists its pinned notice first', async () => {
+    const restore = await setLabModule('social', false);
+    try {
+      const res = await grid(px.author.membershipId, px.fan.token);
+      expect(res.status).toBe(404);
+      const text = await res.clone().text();
+      expect(((await res.json()) as Envelope).error.code).toBe('MODULE_DISABLED');
+      expect(text).not.toContain('pinned');
+      const adminOwn = await gridPage(staff.adminMembershipId, tokens.labAdmin);
+      expect(adminOwn.items[0]?.id).toBe(fx.orgNotice);
+      expect(adminOwn.items[0]?.pinned).toBe(true);
+    } finally {
+      await restore();
+    }
+  });
+
+  it('5. D-897, D-920: an organization post pinned by the admin leads the admin’s own grid; a member asking the admin’s grid gets the bare 404 with no pin fact', async () => {
+    const own = await gridPage(staff.adminMembershipId, tokens.labAdmin);
+    expect(own.items[0]?.id).toBe(fx.orgNotice);
+    expect(own.items[0]?.pinned).toBe(true);
+    for (const item of own.items.slice(1)) expect('pinned' in item).toBe(false);
+
+    const unknown = await bodyText(await grid(UNKNOWN_UUID, px.fan.token));
+    const asMember = await grid(staff.adminMembershipId, px.fan.token);
+    expect(asMember.status).toBe(404);
+    const text = await bodyText(asMember);
+    expect(text).toBe(unknown);
+    expect(text).not.toContain('pinned');
+  });
+
+  // ---- NO GAP (UIC-14, D-920, T-12.7-13) ---------------------------------------------------------------------------
+
+  it('6. UIC-14: a pinned post whose video is still processing is absent for the follower, who still gets a full page with no hole and no pinned key; the author lists it first', async () => {
+    const asFollower = await gridPage(px.video.membershipId, px.vfan.token);
+    expect(asFollower.items).toHaveLength(24);
+    expect(asFollower.nextCursor).not.toBeNull();
+    expect(ids(asFollower.items)).not.toContain(fx.processing);
+    // The READY pinned video is a normal pinned tile: first, with the key. Every other tile is plain.
+    expect(asFollower.items[0]?.id).toBe(fx.ready);
+    expect(asFollower.items[0]?.pinned).toBe(true);
+    expect(pinKeys(asFollower).filter(Boolean)).toHaveLength(1);
+    // 24 = the ready pin + 23 of the rest: no gap where the processing pin would have been.
+    expect(ids(asFollower.items).slice(1)).toEqual(fx.videoPosts.slice(0, 23));
+
+    const asAuthor = await gridPage(px.video.membershipId, px.video.token);
+    expect(ids(asAuthor.items).slice(0, 2)).toEqual([fx.processing, fx.ready]);
+    expect(asAuthor.items[0]?.pinned).toBe(true);
+    expect(asAuthor.items[0]?.media[0]?.status).toBe('processing');
+
+    // The walk equals the count for the follower (31 visible = 30 plain + the ready video).
+    const walked = await walk(px.video.membershipId, px.vfan.token, 24);
+    expect(new Set(walked).size).toBe(walked.length);
+    expect(walked).toHaveLength(await countFor(px.video.membershipId, px.vfan.token));
+    expect(walked).toHaveLength(31);
+    expect(walked).not.toContain(fx.processing);
+  });
+
+  it('7. UIC-14, D-903: a pinned post in a community locked for the viewer is absent (no gap, no key, no sign); the entitled viewer and the author list it first', async () => {
+    const asLocked = await gridPage(px.buyer.membershipId, px.locked.token);
+    const lockedText = JSON.stringify(asLocked);
+    expect(asLocked.items).toHaveLength(24);
+    expect(asLocked.nextCursor).not.toBeNull();
+    expect(ids(asLocked.items)).not.toContain(fx.communityPost);
+    expect(ids(asLocked.items)).toEqual(fx.outside.slice(0, 24));
+    expect(lockedText).not.toContain('pinned');
+    expect(lockedText).not.toContain('"access"');
+
+    // Positive control: the author and an entitled viewer list the SAME post first, pinned.
+    for (const [name, token] of [
+      ['author', px.buyer.token],
+      ['entitled viewer', px.entitled.token],
+    ] as const) {
+      const page = await gridPage(px.buyer.membershipId, token);
+      expect(page.items[0]?.id, name).toBe(fx.communityPost);
+      expect(page.items[0]?.pinned, name).toBe(true);
+      expect(page.items).toHaveLength(24);
+      expect(ids(page.items).slice(1), name).toEqual(fx.outside.slice(0, 23));
+    }
+
+    // Count equals the walk for the locked and the entitled viewer, pins in play.
+    const lockedWalk = await walk(px.buyer.membershipId, px.locked.token, 24);
+    expect(lockedWalk).toEqual(fx.outside);
+    expect(lockedWalk).toHaveLength(await countFor(px.buyer.membershipId, px.locked.token));
+    const entitledWalk = await walk(px.buyer.membershipId, px.entitled.token, 24);
+    expect(entitledWalk).toEqual([fx.communityPost, ...fx.outside]);
+    expect(entitledWalk).toHaveLength(await countFor(px.buyer.membershipId, px.entitled.token));
+    expect(new Set(entitledWalk).size).toBe(entitledWalk.length);
+  });
+
+  // ---- PAGING (UIC-13, UIC-26, D-921) ------------------------------------------------------------------------------
+
+  it('8. UIC-13, UIC-26, D-921: with zero, one, two and three pins of sixty posts page 1 holds 24, the pinned come first latest first, and a full walk equals the count for the author, a follower and the moderator', async () => {
+    const all = fx.pagerPosts;
+    const pins: string[] = []; // latest pin first
+    const pinAt = [all[40] ?? '', all[10] ?? '', all[25] ?? '']; // the three posts to pin, in pin order
+    for (let step = 0; step <= 3; step += 1) {
+      if (step > 0) {
+        const post = pinAt[step - 1] ?? '';
+        await pinRaw(post, 400 - step * 100);
+        pins.unshift(post);
+      }
+      const expected = pinnedFirst(all, pins);
+      for (const [name, token] of [
+        ['follower', px.pfan.token],
+        ['author', px.pager.token],
+        ['moderator', tokens.labAdmin],
+      ] as const) {
+        const first = await gridPage(px.pager.membershipId, token);
+        expect(first.items, `${name} @${step} page 1`).toHaveLength(24);
+        expect(ids(first.items).slice(0, step), `${name} @${step}`).toEqual(pins);
+        expect(ids(first.items), `${name} @${step}`).toEqual(expected.slice(0, 24));
+        expect(pinKeys(first).filter(Boolean), `${name} @${step}`).toHaveLength(step);
+        const walked = await walk(px.pager.membershipId, token, 24);
+        expect(walked, `${name} @${step} walk`).toEqual(expected);
+        expect(new Set(walked).size, `${name} @${step} no repeat`).toBe(60);
+        expect(walked, `${name} @${step} count`).toHaveLength(
+          await countFor(px.pager.membershipId, token),
+        );
+      }
+    }
+  });
+
+  it('9. D-918: unpinning moves a post back to its chronological place, re-pinning puts it first again; the pin and unpin routes drive the read', async () => {
+    const all = fx.pagerPosts;
+    const [oldest, middle, newest] = [all[40] ?? '', all[25] ?? '', all[10] ?? ''];
+    // Pin moments so far (latest first): all[25], all[10], all[40].
+    const before = await gridPage(px.pager.membershipId, px.pfan.token);
+    expect(ids(before.items).slice(0, 3)).toEqual([middle, newest, oldest]);
+
+    const unpin = await request(`/v1/feed/posts/${middle}/pin`, px.pager.token, {
+      method: 'DELETE',
+    });
+    expect(unpin.status).toBe(200);
+    const after = await gridPage(px.pager.membershipId, px.pfan.token);
+    expect(ids(after.items)).toEqual(pinnedFirst(all, [newest, oldest]).slice(0, 24));
+    // The unpinned post is back at its chronological place (and carries no key) in the full walk.
+    const afterWalk = await walk(px.pager.membershipId, px.pfan.token, 24);
+    expect(afterWalk).toEqual(pinnedFirst(all, [newest, oldest]));
+    expect(afterWalk.indexOf(middle)).toBe(
+      2 + all.filter((id) => ![newest, oldest].includes(id)).indexOf(middle),
+    );
+
+    await pinVia(px.pager.token, middle);
+    const again = await gridPage(px.pager.membershipId, px.pfan.token);
+    expect(ids(again.items).slice(0, 3)).toEqual([middle, newest, oldest]);
+    expect(again.items[0]?.pinned).toBe(true);
+  });
+
+  it('10. T-12.7-16: a tampered cursor answers page 1 with the pinned posts first, never an error', async () => {
+    const plain = await gridPage(px.pager.membershipId, px.pfan.token);
+    for (const bad of ['not-a-cursor', 'e30', encodeURIComponent('{"v":1}')]) {
+      const page = await gridPage(
+        px.pager.membershipId,
+        px.pfan.token,
+        `&limit=24&cursor=${encodeURIComponent(bad)}`,
+      );
+      expect(ids(page.items), bad).toEqual(ids(plain.items));
+      expect(page.nextCursor, bad).toBe(plain.nextCursor);
+    }
+  });
+
+  it('11. D-921: a limit below the pinned count returns every pinned post plus ONE rest row and the cursor continues exactly; a limit-1 walk with no pins stays exact', async () => {
+    const all = fx.pagerPosts;
+    const pins = ids((await gridPage(px.pager.membershipId, px.pfan.token)).items).slice(0, 3);
+    const small = await gridPage(px.pager.membershipId, px.pfan.token, '&limit=2');
+    expect(small.items).toHaveLength(4);
+    expect(ids(small.items).slice(0, 3)).toEqual(pins);
+    expect(small.nextCursor).not.toBeNull();
+    const next = await gridPage(
+      px.pager.membershipId,
+      px.pfan.token,
+      `&limit=2&cursor=${encodeURIComponent(small.nextCursor ?? '')}`,
+    );
+    // Every cursor page after the first honours `limit` exactly, and carries no pinned key.
+    expect(next.items).toHaveLength(2);
+    expect(pinKeys(next)).toEqual([false, false]);
+    const walked = await walk(px.pager.membershipId, px.pfan.token, 2);
+    expect(walked).toEqual(pinnedFirst(all, pins));
+    expect(new Set(walked).size).toBe(60);
+
+    const plainWalk = await walk(px.zero.membershipId, px.zfan.token, 1);
+    const plainAll = ids((await gridPage(px.zero.membershipId, px.zfan.token, '&limit=25')).items);
+    expect(plainAll).toHaveLength(4);
+    expect(plainWalk).toEqual(plainAll);
+  });
+
+  // ---- NO LEAK OUTSIDE THE GRID (D-913, T-12.7-17) -----------------------------------------------------------------
+
+  it('12. D-913, PIN-15: Início, Explorar, Reels, a community’s page and the edit answer carry no pinned key and keep their chronological order', async () => {
+    const descending = (page: FeedPage) => {
+      const stamps = page.items.map((item) => item.createdAt);
+      expect([...stamps].sort().reverse()).toEqual(stamps);
+    };
+    const reads: [string, string, string][] = [
+      ['inicio', px.fan.token, '/v1/feed?limit=25'],
+      ['explorar', px.fan.token, '/v1/feed?scope=explorar&limit=25'],
+      ['explorar, moderator', tokens.labAdmin, '/v1/feed?scope=explorar&limit=25'],
+      ['reels', px.vfan.token, '/v1/feed?media=video&limit=25'],
+      ['community page', px.buyer.token, `/v1/feed?communityId=${fx.org}&limit=25`],
+    ];
+    for (const [name, token, path] of reads) {
+      const res = await request(path, token);
+      const text = await res.clone().text();
+      const page = await pageOf(res, name);
+      expect(page.items.length, `${name} is not vacuous`).toBeGreaterThan(0);
+      expect(text, name).not.toContain('"pinned"');
+      expect(text, name).not.toContain('pinned_');
+      descending(page);
+    }
+    // The pinned organization notice sits at its CHRONOLOGICAL place in Início (an hour old, not first).
+    const inicio = await pageOf(await request('/v1/feed?limit=25', px.fan.token), 'inicio');
+    const noticeAt = ids(inicio.items).indexOf(fx.orgNotice);
+    if (noticeAt !== -1) {
+      const newer = inicio.items.filter(
+        (item) => item.createdAt > (inicio.items[noticeAt]?.createdAt ?? ''),
+      );
+      expect(noticeAt).toBe(newer.length);
+    }
+    // The community page lists the buyer's pinned community post with no key.
+    const community = await pageOf(
+      await request(`/v1/feed?communityId=${fx.org}&limit=25`, px.buyer.token),
+      'community',
+    );
+    expect(ids(community.items)).toContain(fx.communityPost);
+
+    // The edit answer of a pinned post: no pin key.
+    const patch = await request(`/v1/feed/posts/${fx.pagerPosts[10] ?? ''}`, px.pager.token, {
+      method: 'PATCH',
+      body: JSON.stringify({ caption: `${PIN_PREFIX}editada` }),
+    });
+    const patchText = await patch.clone().text();
+    expect(patch.status, patchText).toBe(200);
+    expect(patchText).not.toContain('"pinned"');
+    expect(patchText).not.toContain('pinned_');
+  });
+});

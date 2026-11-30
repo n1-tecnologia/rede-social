@@ -965,6 +965,54 @@ describe('GET /v1/feed?authorId= — the author grid list query budget (12.6-04)
     expect(calls).toBeLessThanOrEqual(FEED_LIST_STATEMENT_BUDGET);
   });
 
+  it(`12.7-03 (PIN-14): a full first page of an author with two pins costs at most ${FEED_LIST_STATEMENT_BUDGET} statement against the feed tables, and the cursor page that follows costs at most one, floor above zero`, async () => {
+    // Two of the admin's posts are pinned through the owner connection (the later pin first); the page stays full.
+    await adminSql`
+      update public.feed_posts set pinned_at = now() - interval '60 seconds'
+       where caption = ${`${CAPTION}12`}`;
+    await adminSql`
+      update public.feed_posts set pinned_at = now() - interval '30 seconds'
+       where caption = ${`${CAPTION}13`}`;
+    try {
+      await adminSql`select pg_stat_statements_reset()`;
+      const first = await gridAs(adminMembershipId, adminToken, HOSTS.demo, '&limit=24');
+      expect(first.status).toBe(200);
+      const body = (await first.json()) as {
+        items: { id: string; caption: string; pinned?: true }[];
+        nextCursor: string | null;
+      };
+      // Not vacuous: two pinned items lead a FULL page that has a next cursor, all of it from ONE statement.
+      expect(body.items.length).toBe(24);
+      expect(body.items.map((item) => item.caption).slice(0, 2)).toEqual([
+        `${CAPTION}13`,
+        `${CAPTION}12`,
+      ]);
+      expect(body.items.filter((item) => item.pinned === true)).toHaveLength(2);
+      expect(body.nextCursor).not.toBeNull();
+      const firstCalls = await feedCalls();
+      expect(firstCalls).toBeGreaterThan(0);
+      expect(firstCalls).toBeLessThanOrEqual(FEED_LIST_STATEMENT_BUDGET);
+
+      await adminSql`select pg_stat_statements_reset()`;
+      const next = await gridAs(
+        adminMembershipId,
+        adminToken,
+        HOSTS.demo,
+        `&limit=24&cursor=${encodeURIComponent(body.nextCursor ?? '')}`,
+      );
+      expect(next.status).toBe(200);
+      const more = (await next.json()) as { items: { pinned?: true }[] };
+      expect(more.items.length).toBeGreaterThan(0);
+      expect(more.items.some((item) => item.pinned === true)).toBe(false);
+      const nextCalls = await feedCalls();
+      expect(nextCalls).toBeGreaterThan(0);
+      expect(nextCalls).toBeLessThanOrEqual(FEED_LIST_STATEMENT_BUDGET);
+    } finally {
+      await adminSql`
+        update public.feed_posts set pinned_at = null where caption like ${`${CAPTION}%`}`;
+    }
+  });
+
   it(`an empty own grid still costs exactly ${FEED_LIST_STATEMENT_BUDGET} statement, the floor proving it was measured (EP-011)`, async () => {
     await adminSql`select pg_stat_statements_reset()`;
     const res = await gridAs(lab.a.membershipId, lab.a.token, HOSTS.lab, '&limit=24');
@@ -1061,6 +1109,25 @@ describe('GET /v1/feed/authors/{membershipId}/count — the author grid count qu
     const calls = await feedCalls();
     expect(calls).toBeGreaterThan(0);
     expect(calls).toBeLessThanOrEqual(FEED_LIST_STATEMENT_BUDGET);
+  });
+
+  it(`12.7-03: the count route is unchanged by pins: still exactly ${FEED_LIST_STATEMENT_BUDGET} statement and the same number (D-920)`, async () => {
+    const before = await countAs(adminMembershipId, adminToken, HOSTS.demo);
+    const expected = ((await before.json()) as { count: number }).count;
+    await adminSql`
+      update public.feed_posts set pinned_at = now() where caption in (${`${CAPTION}1`}, ${`${CAPTION}2`})`;
+    try {
+      await adminSql`select pg_stat_statements_reset()`;
+      const res = await countAs(adminMembershipId, adminToken, HOSTS.demo);
+      expect(res.status).toBe(200);
+      expect(((await res.json()) as { count: number }).count).toBe(expected);
+      const calls = await feedCalls();
+      expect(calls).toBeGreaterThan(0);
+      expect(calls).toBe(FEED_LIST_STATEMENT_BUDGET);
+    } finally {
+      await adminSql`
+        update public.feed_posts set pinned_at = null where caption like ${`${CAPTION}%`}`;
+    }
   });
 
   it(`an empty own grid still costs exactly ${FEED_LIST_STATEMENT_BUDGET} statement, the floor proving it was measured (EP-011)`, async () => {
