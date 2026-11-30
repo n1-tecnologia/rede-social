@@ -131,7 +131,16 @@
     "menu": {
       "edit": "Editar publicação",
       "delete": "Excluir publicação",
-      "remove": "Remover publicação"
+      "remove": "Remover publicação",
+      "pin": "Fixar no perfil",
+      "unpin": "Desafixar do perfil"
+    },
+    "pin": {
+      "pinned": "Publicação fixada no perfil.",
+      "unpinned": "Publicação desafixada do perfil.",
+      "limit": "{limit, plural, one {Você já fixou # publicação. Desafixe uma antes.} other {Você já fixou # publicações. Desafixe uma antes.}}",
+      "errorPin": "Não foi possível fixar a publicação. Tente novamente.",
+      "errorUnpin": "Não foi possível desafixar a publicação. Tente novamente."
     },
     "delete": {
       "title": "Excluir publicação?",

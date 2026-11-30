@@ -8,6 +8,7 @@ import {
   likePostAction,
   unlikePostAction,
 } from '@/app/(app)/inicio/feed-actions';
+import { pinPostAction, unpinPostAction } from '@/app/(app)/post/[postId]/pin-actions';
 import { PostDetail } from '@/components/feed/PostDetail';
 import { NoticeToast } from '@/components/feedback/NoticeToast';
 import { LockedPostScreen } from '@/components/social/LockedPostScreen';
@@ -216,6 +217,7 @@ export default async function PostPage({
           removedLabel: tf('toasts.removed'),
           onDelete: deletePostAction,
           safety: postMenuSafety(bootstrap),
+          pin: { pinAction: pinPostAction, unpinAction: unpinPostAction },
         }}
         reels={reels}
         comments={{

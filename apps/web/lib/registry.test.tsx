@@ -48,7 +48,7 @@ vi.mock('next-intl/server', async () => {
   };
 });
 
-const { WEB_MODULE_REGISTRY } = await import('@/lib/registry');
+const { WEB_MODULE_REGISTRY, postMenuLabels } = await import('@/lib/registry');
 
 function bootstrapWith(permissions: string[]): Bootstrap {
   return {
@@ -90,5 +90,22 @@ describe('the Início stories slot — the publish circle is the organization’
       ring: 'dashed',
       disc: { kind: 'own' },
     });
+  });
+});
+
+describe('postMenuLabels - the pin row wordings (12.7, D-911)', () => {
+  it('carries the two catalog strings of the pin row and keeps the earlier labels', async () => {
+    const { createTranslator } = await import('next-intl');
+    const { loadMessages } = await import('@/i18n/messages');
+    const tf = createTranslator({
+      locale: 'pt-BR',
+      messages: loadMessages(),
+      namespace: 'feed',
+    } as never) as unknown as Parameters<typeof postMenuLabels>[0];
+    const labels = postMenuLabels(tf);
+    expect(labels.pin).toBe('Fixar no perfil');
+    expect(labels.unpin).toBe('Desafixar do perfil');
+    expect(labels.edit).toBe('Editar publicação');
+    expect(labels.delete).toBe('Excluir publicação');
   });
 });

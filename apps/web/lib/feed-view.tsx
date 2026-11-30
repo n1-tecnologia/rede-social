@@ -394,6 +394,10 @@ export function postCardBase(
     // one reads false), and ONLY when true, so a card of an API that predates them is unchanged.
     ...(post.canReport === true ? { canReport: true } : {}),
     ...(post.canBlock === true ? { canBlock: true } : {}),
+    // 12.7 (D-912, D-925): the API's pin datum rides the card as sent, ONLY when true, so a card of an API
+    // that predates it is unchanged. Never derived from `canManage`, a role or an audience.
+    ...(post.canPin === true ? { canPin: true } : {}),
+    ...(post.pinned === true ? { pinned: true } : {}),
     likeCount: post.likeCount,
     commentCount: post.commentCount,
     viewerLiked: post.viewerLiked,

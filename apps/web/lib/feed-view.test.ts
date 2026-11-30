@@ -257,6 +257,31 @@ describe('postCardBase — the audience and the removal control ride the card (0
   });
 });
 
+describe('postCardView - the pin datum rides the card only when the API sent it (12.7, D-912, D-925)', () => {
+  it('copies canPin and pinned when the payload carries them', () => {
+    const view = postCardView({ ...post(), canPin: true, pinned: true }, NOW, tf, null, SP);
+    expect(view.canPin).toBe(true);
+    expect(view.pinned).toBe(true);
+  });
+
+  it('copies canPin alone for an own post that is not pinned', () => {
+    const view = postCardView({ ...post(), canPin: true }, NOW, tf, null, SP);
+    expect(view.canPin).toBe(true);
+    expect('pinned' in view).toBe(false);
+  });
+
+  it('carries neither key for a payload without them (an API older than the web)', () => {
+    const view = postCardView(post(), NOW, tf, null, SP);
+    expect('canPin' in view).toBe(false);
+    expect('pinned' in view).toBe(false);
+  });
+
+  it('never derives the row from canManage', () => {
+    const view = postCardView({ ...post(), canManage: true }, NOW, tf, null, SP);
+    expect('canPin' in view).toBe(false);
+  });
+});
+
 describe('postCardBase — the inline player labels (08-08, UI-D-282)', () => {
   const EMBED = 'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?autoplay=1&rel=0';
   const withPreview = (embedUrl?: string, title: string | null = 'Encontro') =>

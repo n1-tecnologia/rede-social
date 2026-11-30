@@ -142,6 +142,9 @@ export function postMenuLabels(tf: Translator): PostMenuLabels {
     removeBody: tf('remove.body'),
     removeConfirm: tf('remove.confirm'),
     removeCancel: tf('remove.cancel'),
+    // 12.7 (D-911): the pin row's two wordings; the row is drawn only where the host also hands a handler.
+    pin: tf('menu.pin'),
+    unpin: tf('menu.unpin'),
   };
 }
 

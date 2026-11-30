@@ -20,7 +20,10 @@ import type { PostDetailProps } from './PostDetail';
 const { cards, menus, overlays, loadPage, loadStart, toast, refresh, comments } = vi.hoisted(
   () => ({
     cards: [] as PostCardProps[],
-    menus: [] as Array<{ target: { memberPost?: boolean } | null }>,
+    menus: [] as Array<{
+      target: { memberPost?: boolean; canPin?: true; pinned?: true } | null;
+      onTogglePin?: (postId: string, pin: boolean) => Promise<void>;
+    }>,
     overlays: [] as ReelsOverlayProps[],
     loadPage: vi.fn(),
     loadStart: vi.fn(),
@@ -39,7 +42,10 @@ vi.mock('@rede-social/module-feed/ui', () => ({
     comments.push(props);
     return null;
   },
-  PostMenu: (props: { target: { memberPost?: boolean } | null }) => {
+  PostMenu: (props: {
+    target: { memberPost?: boolean; canPin?: true; pinned?: true } | null;
+    onTogglePin?: (postId: string, pin: boolean) => Promise<void>;
+  }) => {
     menus.push(props);
     return null;
   },
@@ -66,7 +72,10 @@ vi.mock('./useDeletePost', () => ({ useDeletePost: () => vi.fn() }));
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh, push: vi.fn() }) }));
 
-vi.mock('next-intl', () => ({ useTranslations: () => (key: string) => key }));
+vi.mock('next-intl', () => ({
+  useTranslations: () => (key: string, values?: Record<string, unknown>) =>
+    values ? `${key}:${JSON.stringify(values)}` : key,
+}));
 
 vi.mock('@rede-social/ui', async (orig) => ({
   ...(await orig<typeof import('@rede-social/ui')>()),
@@ -271,5 +280,83 @@ describe('PostDetail - the menu target says whether it is a member post (10-11)'
     expect(memberPostOf('followers')).toBe(true);
     cleanup();
     expect(memberPostOf('community')).toBe(true);
+  });
+});
+
+describe('PostDetail - the pin row (12.7, D-911, D-912, D-925)', () => {
+  const menu = () => {
+    const last = menus.at(-1);
+    if (!last) throw new Error('the menu never rendered');
+    return last;
+  };
+  const withPin = (view: PostCardView, pinAction = vi.fn(), unpinAction = vi.fn()) => ({
+    ...detail(view),
+    menu: { ...detail(view).menu, pin: { pinAction, unpinAction } },
+  });
+
+  it('PD1: a post with canPin gives the menu the datum and a handler that reaches the action and toasts', async () => {
+    const pinAction = vi.fn().mockResolvedValue({ ok: true, pinned: true });
+    render(<PostDetail {...withPin({ ...post(), canPin: true }, pinAction)} />);
+    expect(menu().target).toMatchObject({ canPin: true });
+    expect('pinned' in (menu().target ?? {})).toBe(false);
+    expect(menu().onTogglePin).toBeTypeOf('function');
+
+    await act(async () => {
+      await menu().onTogglePin?.(POST_ID, true);
+    });
+    expect(pinAction).toHaveBeenCalledWith(POST_ID);
+    expect(toast.show).toHaveBeenCalledWith({ tone: 'success', message: 'feed.pin.pinned' });
+  });
+
+  it('PD2: a pinned post carries pinned, and the handler unpins through the other action', async () => {
+    const unpinAction = vi.fn().mockResolvedValue({ ok: true, pinned: false });
+    render(
+      <PostDetail {...withPin({ ...post(), canPin: true, pinned: true }, vi.fn(), unpinAction)} />,
+    );
+    expect(menu().target).toMatchObject({ canPin: true, pinned: true });
+    await act(async () => {
+      await menu().onTogglePin?.(POST_ID, false);
+    });
+    expect(unpinAction).toHaveBeenCalledWith(POST_ID);
+    expect(toast.show).toHaveBeenCalledWith({ tone: 'success', message: 'feed.pin.unpinned' });
+  });
+
+  it('PD3: the limit notice is the catalog sentence fed by the SERVER number', async () => {
+    const pinAction = vi.fn().mockResolvedValue({ ok: false, code: 'limit', limit: 5 });
+    render(<PostDetail {...withPin({ ...post(), canPin: true }, pinAction)} />);
+    await act(async () => {
+      await menu().onTogglePin?.(POST_ID, true);
+    });
+    expect(toast.show).toHaveBeenCalledWith({
+      tone: 'info',
+      message: 'feed.pin.limit:{"limit":5}',
+      durationMs: 5000,
+    });
+  });
+
+  it('PD4: a payload WITHOUT canPin (an API older than the web) gives no canPin or pinned key', () => {
+    render(<PostDetail {...withPin(post())} />);
+    expect('canPin' in (menu().target ?? {})).toBe(false);
+    expect('pinned' in (menu().target ?? {})).toBe(false);
+  });
+
+  it('PD5: a bare not_found from an API with no pin route yet is the failure notice and a rejection, never a crash', async () => {
+    const pinAction = vi.fn().mockResolvedValue({ ok: false, code: 'not_found' });
+    render(<PostDetail {...withPin({ ...post(), canPin: true }, pinAction)} />);
+    await act(async () => {
+      await expect(menu().onTogglePin?.(POST_ID, true)).rejects.toThrow('post_pin_refused');
+    });
+    expect(toast.show).toHaveBeenCalledTimes(1);
+    expect(toast.show).toHaveBeenCalledWith({ tone: 'error', message: 'feed.pin.errorPin' });
+  });
+
+  it('PD6: without menu.pin there is no handler, even for a post with canPin', () => {
+    render(<PostDetail {...detail({ ...post(), canPin: true })} />);
+    expect(menu().onTogglePin).toBeUndefined();
+  });
+
+  it('PD7: canManage alone never produces canPin', () => {
+    render(<PostDetail {...withPin({ ...post(), canManage: true })} />);
+    expect('canPin' in (menu().target ?? {})).toBe(false);
   });
 });

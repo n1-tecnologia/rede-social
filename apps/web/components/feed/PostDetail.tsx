@@ -17,6 +17,7 @@ import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { deletePostAction } from '@/app/(app)/inicio/feed-actions';
+import type { pinPostAction, unpinPostAction } from '@/app/(app)/post/[postId]/pin-actions';
 import type { ReelInteractionReport } from '@/components/reels/ReelsHost';
 import type { ReelsOverlayBinding } from '@/components/reels/ReelsOverlay';
 import { useReelsOverlay } from '@/components/reels/useReelsOverlay';
@@ -31,6 +32,7 @@ import {
 } from './community-locked';
 import { type PostMenuSafety, useReportAndBlock } from './ReportAndBlock';
 import { useDeletePost } from './useDeletePost';
+import { usePinPost } from './usePinPost';
 import { useSharePost } from './useSharePost';
 
 /**
@@ -79,6 +81,11 @@ export type PostDetailProps = {
     onDelete: typeof deletePostAction;
     /** 11-20 (D-616, D-733): present when the page offers Denunciar and Bloquear (see `FeedSurface`). */
     safety?: PostMenuSafety;
+    /**
+     * 12.7 (D-911, D-925): the two server actions behind the pin row. OPTIONAL: without them the menu gets
+     * no handler and draws no row, whatever the payload says.
+     */
+    pin?: { pinAction: typeof pinPostAction; unpinAction: typeof unpinPostAction };
   };
   comments: Omit<CommentsListProps, 'targetId' | 'variant'>;
   /** 2026-10-09: the Reels overlay (`reelsOverlayProps`); `null` or absent without Reels. */
@@ -154,6 +161,30 @@ export function PostDetail({
     error: genericErrorLabel,
   });
 
+  // 12.7 (D-911, D-916): the pin row's handler. The hook is always called (hooks cannot be conditional); the
+  // handler reaches the menu only when the page passed the actions, and the row itself only when the API
+  // sent `canPin`. The sentences are catalog keys; the limit one is formatted from the SERVER's number.
+  const tp = useTranslations();
+  const pinLabels = useMemo(
+    () => ({
+      pinned: tp('feed.pin.pinned'),
+      unpinned: tp('feed.pin.unpinned'),
+      limit: (limit: number) => tp('feed.pin.limit', { limit }),
+      errorPin: tp('feed.pin.errorPin'),
+      errorUnpin: tp('feed.pin.errorUnpin'),
+    }),
+    [tp],
+  );
+  const pinActions = useMemo(
+    () => ({
+      pin: menu.pin?.pinAction ?? (async () => ({ ok: false as const, code: 'generic' as const })),
+      unpin:
+        menu.pin?.unpinAction ?? (async () => ({ ok: false as const, code: 'generic' as const })),
+    }),
+    [menu.pin],
+  );
+  const togglePin = usePinPost(pinActions, pinLabels);
+
   /**
    * The delete leaves the page only on a CONFIRMED removal: `useDeletePost` rejects on a refusal,
    * so the navigation below is unreachable unless the API really stamped the row. Staying put after
@@ -224,6 +255,9 @@ export function PostDetail({
           canManage: post.canManage,
           editHref: post.editHref,
           ...(post.removal ? { removal: post.removal } : {}),
+          // 12.7 (D-912): the API's pin datum, copied through ONLY when it sent it; never from `canManage`.
+          ...(post.canPin === true ? { canPin: true as const } : {}),
+          ...(post.pinned === true ? { pinned: true as const } : {}),
           // 10-11 (Pitfall 11): `followers` and `community` are both a member's post.
           memberPost: post.audience === 'followers' || post.audience === 'community',
           // 11-20 (D-733): the API's riders and the author, for the safety rows.
@@ -244,6 +278,7 @@ export function PostDetail({
         labels={safety.menuLabels(menu.labels)}
         onReport={safety.onReportPost}
         onBlock={safety.onBlockPost}
+        onTogglePin={menu.pin ? togglePin : undefined}
       />
       {/* No `onOpenComments` and no sheet: the comments ARE the screen below. Wiring the card's
           comment control to a second surface here would open a bottom sheet over a list the member
