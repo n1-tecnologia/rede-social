@@ -11,9 +11,11 @@ import {
   type FeedCommentPage,
   type FeedCommentThread,
   type FeedPage,
+  type FeedPinResult,
   type FeedPost,
   feedAuthorCountSchema,
   feedPageSchema,
+  feedPinResultSchema,
   feedPostSchema,
   type LikeResult,
   likeResultSchema,
@@ -386,6 +388,35 @@ export async function updatePost(postId: string, input: UpdatePost): Promise<Fee
 export async function softDeletePost(postId: string): Promise<void> {
   const res = await apiFetch(`/v1/feed/posts/${encodeURIComponent(postId)}`, { method: 'DELETE' });
   if (!res.ok) throw await apiError(res);
+}
+
+/**
+ * `PUT /v1/feed/posts/{postId}/pin` (12.7, PIN-21, D-924): pin the caller's OWN post on their profile.
+ *
+ * The write half of plan 12.7-02's routes. The success body is parsed with the module's own
+ * `feedPinResultSchema`, never a hand-written copy. A refusal is thrown as the `ApiClientError` the
+ * action reads: the typed limit is a 400 whose `details` hold `pin` and the server's `limit`, and
+ * every other miss (not the caller's, gone, not pinnable, an API older than the web) is one bare 404.
+ * `apiFetch` is `no-store`, so no data cache can hold a stale answer.
+ */
+export async function pinPost(postId: string): Promise<FeedPinResult> {
+  const res = await apiFetch(`/v1/feed/posts/${encodeURIComponent(postId)}/pin`, {
+    method: 'PUT',
+  });
+  if (!res.ok) throw await apiError(res);
+  return feedPinResultSchema.parse(await res.json());
+}
+
+/**
+ * `DELETE /v1/feed/posts/{postId}/pin` (12.7, PIN-21, D-924): the mirror of `pinPost`. Idempotent at
+ * the API (an already-unpinned post answers `{ pinned: false }`), refused with the same bare 404.
+ */
+export async function unpinPost(postId: string): Promise<FeedPinResult> {
+  const res = await apiFetch(`/v1/feed/posts/${encodeURIComponent(postId)}/pin`, {
+    method: 'DELETE',
+  });
+  if (!res.ok) throw await apiError(res);
+  return feedPinResultSchema.parse(await res.json());
 }
 
 /* ── Comments, replies and their writes (FEED-05, FEED-06, D-59..D-62) ──────────────────────────── */

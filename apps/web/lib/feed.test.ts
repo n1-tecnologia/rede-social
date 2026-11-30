@@ -2,7 +2,8 @@ import { ACCESS_REFUSALS } from '@rede-social/contracts/access';
 import { redirect } from 'next/navigation';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { apiFetch } from '@/lib/api';
-import { getAuthorCount, getFeed, loadPost, loadProfileGrid } from './feed';
+import { ApiClientError } from '@/lib/bootstrap';
+import { getAuthorCount, getFeed, loadPost, loadProfileGrid, pinPost, unpinPost } from './feed';
 
 /**
  * 09-11 (D-469, UI-D-499, T-09-38): `loadPost` and the 403 a stranger gets on a followers-only member
@@ -302,5 +303,58 @@ describe('getAuthorCount - the four answers', () => {
   it('C9: a session refusal the bootstrap map knows is a redirect', async () => {
     vi.mocked(apiFetch).mockResolvedValue(apiRefusal(401, 'UNAUTHORIZED'));
     await expect(getAuthorCount(TARGET)).rejects.toThrow(/^redirect:/);
+  });
+});
+
+describe('pinPost and unpinPost - the write half of the pin routes (12.7, D-924)', () => {
+  const ID = '11111111-1111-4111-8111-111111111111';
+
+  function sent(): { url: string; method: string | undefined } {
+    const call = vi.mocked(apiFetch).mock.calls[0];
+    return { url: String(call?.[0]), method: (call?.[1] as RequestInit | undefined)?.method };
+  }
+
+  it('P1: pinPost sends PUT to the pin path and parses { pinned: true }', async () => {
+    vi.mocked(apiFetch).mockResolvedValue(json({ pinned: true }, 200));
+    await expect(pinPost(ID)).resolves.toEqual({ pinned: true });
+    expect(sent()).toEqual({ url: `/v1/feed/posts/${ID}/pin`, method: 'PUT' });
+  });
+
+  it('P2: unpinPost sends DELETE to the pin path and parses { pinned: false }', async () => {
+    vi.mocked(apiFetch).mockResolvedValue(json({ pinned: false }, 200));
+    await expect(unpinPost(ID)).resolves.toEqual({ pinned: false });
+    expect(sent()).toEqual({ url: `/v1/feed/posts/${ID}/pin`, method: 'DELETE' });
+  });
+
+  it('P3: the post id is encoded into the path', async () => {
+    vi.mocked(apiFetch).mockResolvedValue(json({ pinned: true }, 200));
+    await pinPost('a/b c');
+    expect(sent().url).toBe('/v1/feed/posts/a%2Fb%20c/pin');
+  });
+
+  it('P4: a refusal is thrown as the ApiClientError with its status, code and details', async () => {
+    vi.mocked(apiFetch).mockResolvedValue(
+      apiRefusal(400, 'VALIDATION_FAILED', { pin: 'limit_reached', limit: 3 }),
+    );
+    const error = await pinPost(ID).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ApiClientError);
+    expect(error).toMatchObject({
+      status: 400,
+      code: 'VALIDATION_FAILED',
+      details: { pin: 'limit_reached', limit: 3 },
+    });
+  });
+
+  it('P5: a bare 404 is thrown for both directions', async () => {
+    vi.mocked(apiFetch).mockImplementation(async () => apiRefusal(404, 'NOT_FOUND'));
+    await expect(pinPost(ID)).rejects.toMatchObject({ status: 404, code: 'NOT_FOUND' });
+    await expect(unpinPost(ID)).rejects.toMatchObject({ status: 404, code: 'NOT_FOUND' });
+  });
+
+  it('P6: a success body that is not the contract shape is refused, never trusted', async () => {
+    vi.mocked(apiFetch).mockResolvedValueOnce(json({ pinned: 'yes' }, 200));
+    await expect(pinPost(ID)).rejects.toThrow();
+    vi.mocked(apiFetch).mockResolvedValueOnce(json({ pinned: true, extra: 1 }, 200));
+    await expect(unpinPost(ID)).rejects.toThrow();
   });
 });
