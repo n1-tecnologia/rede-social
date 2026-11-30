@@ -18,6 +18,9 @@ vi.mock('@/app/(app)/post/[postId]/pin-actions', () => ({
 }));
 
 const { usePinPost } = await import('./usePinPost');
+const { consumeGridScrollAfterPin } = await import('@/components/profile/pin-return');
+
+const ME = '11111111-1111-4111-8111-111111111111';
 
 const LABELS = {
   pinned: 'pinned-label',
@@ -27,14 +30,15 @@ const LABELS = {
   errorUnpin: 'error-unpin-label',
 };
 
-function setup(pin = vi.fn(), unpin = vi.fn()) {
-  const view = renderHook(() => usePinPost({ pin, unpin }, LABELS));
+function setup(pin = vi.fn(), unpin = vi.fn(), membershipId?: string) {
+  const view = renderHook(() => usePinPost({ pin, unpin }, LABELS, membershipId));
   return { ...view, pin, unpin };
 }
 
 beforeEach(() => {
   vi.clearAllMocks();
   vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  consumeGridScrollAfterPin(ME);
 });
 afterEach(cleanup);
 
@@ -132,5 +136,56 @@ describe('usePinPost - failure (UIC-02)', () => {
     });
     expect(pin).toHaveBeenCalledTimes(2);
     expect(toast.show).toHaveBeenLastCalledWith({ tone: 'success', message: LABELS.pinned });
+  });
+});
+
+describe('usePinPost - the scroll mark of the return to the profile (UI-D-918)', () => {
+  it("M1: a successful pin leaves the mark for the author's membership, consumable once", async () => {
+    const { result } = setup(vi.fn().mockResolvedValue({ ok: true, pinned: true }), vi.fn(), ME);
+    await act(async () => {
+      await result.current('post-1', true);
+    });
+    expect(consumeGridScrollAfterPin(ME)).toBe(true);
+    expect(consumeGridScrollAfterPin(ME)).toBe(false);
+  });
+
+  it('M2: a successful unpin leaves the mark too', async () => {
+    const { result } = setup(vi.fn(), vi.fn().mockResolvedValue({ ok: true, pinned: false }), ME);
+    await act(async () => {
+      await result.current('post-1', false);
+    });
+    expect(consumeGridScrollAfterPin(ME)).toBe(true);
+  });
+
+  it('M3: the limit refusal changed nothing and leaves no mark', async () => {
+    const { result } = setup(
+      vi.fn().mockResolvedValue({ ok: false, code: 'limit', limit: 3 }),
+      vi.fn(),
+      ME,
+    );
+    await act(async () => {
+      await result.current('post-1', true);
+    });
+    expect(consumeGridScrollAfterPin(ME)).toBe(false);
+  });
+
+  it('M4: a failure leaves no mark', async () => {
+    const { result } = setup(
+      vi.fn().mockResolvedValue({ ok: false, code: 'generic' }),
+      vi.fn(),
+      ME,
+    );
+    await act(async () => {
+      await expect(result.current('post-1', true)).rejects.toThrow('post_pin_refused');
+    });
+    expect(consumeGridScrollAfterPin(ME)).toBe(false);
+  });
+
+  it('M5: with no membership id a success leaves no mark', async () => {
+    const { result } = setup(vi.fn().mockResolvedValue({ ok: true, pinned: true }));
+    await act(async () => {
+      await result.current('post-1', true);
+    });
+    expect(consumeGridScrollAfterPin(ME)).toBe(false);
   });
 });

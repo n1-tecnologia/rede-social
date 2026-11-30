@@ -3,6 +3,7 @@
 import { useToast } from '@rede-social/ui';
 import { useCallback } from 'react';
 import type { pinPostAction, unpinPostAction } from '@/app/(app)/post/[postId]/pin-actions';
+import { markGridScrollAfterPin } from '@/components/profile/pin-return';
 
 /**
  * 12.7 (D-911, D-916, D-922): THE composition point of the post page's pin row, in the shape of
@@ -22,6 +23,10 @@ import type { pinPostAction, unpinPostAction } from '@/app/(app)/post/[postId]/p
  * is a catalog string handed in through `labels`; none quotes a caption, a name or a community, and the log
  * line carries `String(error)` only. No success is ever shown for a write that failed.
  *
+ * After a SUCCESSFUL write (never the limit refusal, which changed nothing, and never a failure) the hook
+ * leaves the one-shot mark of the author's own membership (`pin-return.ts`), so the profile shows the first
+ * square of the re-read grid once when the author goes back. Without a `membershipId` it leaves none.
+ *
  * A lost or blocked session never returns from the action (it redirects), so there is no branch for it.
  */
 export type PinPostLabels = {
@@ -38,7 +43,12 @@ export type PinPostActions = { pin: typeof pinPostAction; unpin: typeof unpinPos
 /** The limit notice stays up long enough to be read in full on the narrowest phone. */
 const LIMIT_NOTICE_MS = 5000;
 
-export function usePinPost(actions: PinPostActions, labels: PinPostLabels) {
+export function usePinPost(
+  actions: PinPostActions,
+  labels: PinPostLabels,
+  /** The author's own membership id (the post's author): the key of the scroll mark. */
+  membershipId?: string,
+) {
   const toast = useToast();
   const { pin: pinAction, unpin: unpinAction } = actions;
   const { pinned, unpinned, limit, errorPin, errorUnpin } = labels;
@@ -57,6 +67,7 @@ export function usePinPost(actions: PinPostActions, labels: PinPostLabels) {
       }
 
       if (result.ok) {
+        if (membershipId) markGridScrollAfterPin(membershipId);
         toast.show({ tone: 'success', message: pin ? pinned : unpinned });
         return;
       }
@@ -68,6 +79,6 @@ export function usePinPost(actions: PinPostActions, labels: PinPostLabels) {
       toast.show({ tone: 'error', message: pin ? errorPin : errorUnpin });
       throw new Error('post_pin_refused');
     },
-    [pinAction, unpinAction, toast, pinned, unpinned, limit, errorPin, errorUnpin],
+    [pinAction, unpinAction, toast, pinned, unpinned, limit, errorPin, errorUnpin, membershipId],
   );
 }

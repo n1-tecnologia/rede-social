@@ -183,7 +183,7 @@ export function PostDetail({
     }),
     [menu.pin],
   );
-  const togglePin = usePinPost(pinActions, pinLabels);
+  const togglePin = usePinPost(pinActions, pinLabels, post.author.membershipId);
 
   /**
    * The delete leaves the page only on a CONFIRMED removal: `useDeletePost` rejects on a refusal,

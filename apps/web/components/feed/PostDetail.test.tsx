@@ -3,6 +3,7 @@
 import type { PostCardProps, PostCardView } from '@rede-social/module-feed/ui';
 import { act, cleanup, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { consumeGridScrollAfterPin } from '@/components/profile/pin-return';
 import { markFocusAfterFollow } from '@/components/social/post-focus';
 import type { ReelView } from '@/lib/reels';
 import type { ReelsOverlayBinding, ReelsOverlayProps } from '../reels/ReelsOverlay';
@@ -85,6 +86,7 @@ vi.mock('@rede-social/ui', async (orig) => ({
 const { PostDetail } = await import('./PostDetail');
 
 const POST_ID = '00000000-0000-4000-8000-000000000001';
+const AUTHOR_ID = '00000000-0000-4000-8000-0000000000a1';
 
 function post(): PostCardView {
   return {
@@ -93,6 +95,8 @@ function post(): PostCardView {
     likeCount: 4,
     commentCount: 2,
     canManage: false,
+    // 12.7: the page reads the author's membership id for the pin hook's scroll mark.
+    author: { membershipId: AUTHOR_ID, displayName: 'Helena' },
     shareUrl: null,
     editHref: null,
   } as PostCardView;
@@ -358,5 +362,15 @@ describe('PostDetail - the pin row (12.7, D-911, D-912, D-925)', () => {
   it('PD7: canManage alone never produces canPin', () => {
     render(<PostDetail {...withPin({ ...post(), canManage: true })} />);
     expect('canPin' in (menu().target ?? {})).toBe(false);
+  });
+
+  it("PD8: a successful write leaves the scroll mark of the post author's membership", async () => {
+    consumeGridScrollAfterPin(AUTHOR_ID);
+    const pinAction = vi.fn().mockResolvedValue({ ok: true, pinned: true });
+    render(<PostDetail {...withPin({ ...post(), canPin: true }, pinAction)} />);
+    await act(async () => {
+      await menu().onTogglePin?.(POST_ID, true);
+    });
+    expect(consumeGridScrollAfterPin(AUTHOR_ID)).toBe(true);
   });
 });
