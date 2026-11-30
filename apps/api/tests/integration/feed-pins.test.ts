@@ -556,7 +556,10 @@ describe('pin eligibility', () => {
     }
   });
 
-  it('3. A-UI-14: a pinned post in a community locked for its author is not pinnable, not counted, and may still be unpinned', async () => {
+  // The community holds ONE post, so it is the sample the restrictive community gate keeps visible: that is the only
+  // locked-community post the author can still unpin. Any other post of a locked community is hidden from its author
+  // (bare 404 on the unpin) and this case cannot show that; it is a known edge recorded in docs/DEPLOY.md.
+  it('3. A-UI-14: a pinned post in a community locked for its author is not pinnable, not counted, and (the sample post) may still be unpinned', async () => {
     const restoreStore = await withStoreEnabled('lab');
     const restoreCommunities = await withCommunitiesEnabled('lab');
     try {

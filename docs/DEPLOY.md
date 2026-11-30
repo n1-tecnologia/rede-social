@@ -6195,6 +6195,23 @@ Then, from the repository, the local checks that need no project:
 3. **API and worker** last, together, from the same REBUILT image build, once the new web is live and every project is
    current.
 
+**How this maps onto the shipped pipeline.** The migrations and the API are NOT separate steps of
+`.github/workflows/deploy-api.yml`: one push to `master` starts the Vercel production build of the web and the API
+workflow side by side, and the workflow, once it passes `checks` and the single `production` approval, runs
+`supabase db push` (project 0), then the `migrate` Job (every other project), then the API, then the worker, in that
+order, in one run. So the two things that matter hold only if the operator makes them hold:
+- **Migrations before the API** is guaranteed by the workflow itself (the API step is after the migrate Job).
+- **Web before the API** is NOT guaranteed: it holds only if you **wait to give the `production` approval until the
+  Vercel production deployment of that same commit is live** (check it in Vercel; the workflow's `checks` take about
+  20 minutes, so the web is normally done first, but a slow or failed Vercel build does not stop the approval).
+  Approving early opens window 3 below for every author.
+- Putting the web before the migrations (what the pipeline does when the web finishes first) is safe: it is window 2,
+  and the new web tolerates a project whose migrations are not applied yet (it never calls the pin route without
+  `canPin`, and the old API sends neither key). If you want strictly "migrations, then web" as decided in D-925, run
+  `pnpm db:migrate-all` by hand on every project before you push, and the approval then only repeats a no-op.
+- This differs from the order the older release notes above describe for earlier phases (migrations and API first,
+  web held back); for this phase the web leads the API.
+
 **Why this order, and why it is not the Phase 12.6 order.** The deployed web parses the post payload with a strict
 schema (it refuses any key it does not know). An API that already sends `canPin` or `pinned` would therefore make the
 OLD web error on every author's own post page, and on the first page of an author's grid once that author has a pinned
@@ -6218,7 +6235,7 @@ applies from the first 12.7 API step.
 
 | Window | What happens | Failing part |
 |--------|--------------|--------------|
-| Window 1: the migrations alone, on a project (old web, old API) | The column and the index exist and nothing a member can see changes: no query of the previous API names the column. During the run `ADD COLUMN` (nullable, no default) takes a brief exclusive lock and rewrites nothing; a plain `CREATE INDEX` holds a lock that blocks writes to `feed_posts` (new posts, edits, deletes) while it builds, a few seconds at pilot size (the index covers only pinned rows, but the build still reads the table once); the guard function is replaced in an instant. Reads continue and the older API and web keep working. | New posts and post edits on that project wait for the build, then proceed. Size it with query D. |
+| Window 1: the migrations alone, on a project (old web, old API) | The column and the index exist and nothing a member can see changes: no query of the previous API names the column. During the run `ADD COLUMN` (nullable, no default) takes an ACCESS EXCLUSIVE lock and rewrites nothing. The runner wraps each migration file in ONE transaction (`packages/core/server/migrations/runner.ts`, `sql.begin`), and that lock is held until the file commits, so the plain `CREATE INDEX` that follows it in the same file builds while **reads and writes** of `feed_posts` both wait (the index covers only pinned rows, but the build still reads the table once): a few seconds at pilot size, longer on a big table. Each file also sets a `lock_timeout`, so a lock that cannot be taken fails the run instead of hanging, and a re-run is safe. The guard function is replaced in an instant. Once the file commits, the older API and web keep working. | Every read and write of `feed_posts` on that project (the feed, post pages, profile grids, new posts, edits) waits for the build, then proceeds. Size it with query D; if a project's table is large enough that a few seconds of waiting reads matters, say so before the release: the index can be split into its own migration file, and then only the instant `ADD COLUMN` holds reads. |
 | Window 2: the new web ahead of the old API (the planned window) | The new web has no `canPin` and no `pinned` to read, so it draws no pin row and no chip; the author's grid reads in today's order. Nothing errors: it never calls a pin route without `canPin`. | None visible. The row and the chip are simply not there until the API step is done. |
 | Window 3: the API ahead of the web (the window this order forbids) | The OLD web's strict parse meets `canPin` on the author's own post page and `pinned` on a pinned item of a profile first page, and errors. Every author's own pinnable post page breaks at once, and an author's profile first page breaks once that author has a pinned post (a pin can only be made through the new web). | The author's own post page, then the profile first page of authors with pins. **Never put the API before the web.** |
 | Window 4: the API ahead of the migrations on a project | With the production image (the manifest is baked in) the schema gate holds that project out `updating`, so none of its tenants is served until the migrations are applied and the schema probe reads them. With the gate off (local, CI) the post read and the author's first page name `pinned_at` and fail on the missing column. | Everything of that project's tenants in production. **Never release the API before the migrations reach every project.** |
@@ -6247,8 +6264,10 @@ applies from the first 12.7 API step.
   column; every local test of it ran against the local stack).
 - **Known edge (A-UI-14), owner's call:** if a community is locked for an author AFTER they pinned one of its posts, that
   post drops out of their grid, holds no slot of the three, and the web has no way to reach its unpin row, because the
-  post page of a locked community redirects. When the lock lifts the pin returns. The API still accepts the unpin; only
-  the web cannot reach it.
+  post page of a locked community redirects. When the lock lifts the pin returns. The API accepts the unpin only for the
+  one post of that community the lock keeps visible (its newest post, the "sample"); every other post of a locked
+  community is hidden by the restrictive `feed_posts_community_gate` read policy, even from its author, so the unpin
+  answers the bare 404 for those until the lock lifts. They are not listed and hold no slot meanwhile.
 - **Another edge:** a tab left open on "Fixar no perfil" after the post was pinned from elsewhere gets the success
   notice (the write is idempotent) and the wording flips on the next open; a stale sheet over a community locked since
   gets the failure sentence ("Tente novamente") even though a retry cannot succeed, because the refusal is a bare 404.

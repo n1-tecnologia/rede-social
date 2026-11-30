@@ -2300,9 +2300,12 @@ export function announcePostRemoved(
  * existence oracle. (6) The write.
  *
  * A-UI-14, decided: a pinned post in a community later locked for its author is NOT pinnable, does NOT count (the count
- * lists only what the author's grid lists), is not shown in the grid, and may still be unpinned here (the author can
- * never open its page to do it, which is why it is not counted). A fourth listed pin may briefly exist when access
- * returns; the grid does not clamp the pinned branch, so none vanishes.
+ * lists only what the author's grid lists), is not shown in the grid, and is never counted. The unpin is answered only
+ * for the one post of a locked community that the restrictive `feed_posts_community_gate` SELECT policy keeps visible
+ * (the community's newest post, the "sample"); every other post of a locked community is hidden from its author too,
+ * so the `for update` read finds nothing and the unpin is the bare 404 until the lock lifts (it is not listed and holds
+ * no slot meanwhile). A fourth listed pin may briefly exist when access returns; the grid does not clamp the pinned
+ * branch, so none vanishes.
  *
  * The write names the pin column ONLY: the edit marker is never touched (pinning must not show "editado"), no event
  * is emitted (nothing consumes one) and no moderation row is written.
