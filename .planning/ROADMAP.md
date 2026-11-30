@@ -2420,13 +2420,14 @@ Plans:
   3. Going back to the profile shows the pinned posts first, the most recently pinned first, each with a pin glyph in the top-left corner of its tile (beside the play or carousel glyph in the top-right corner when it has one), then every other post newest first; a page still holds 24 tiles, no tile repeats or is skipped across pages, and the Publicações count is unchanged.
   4. Everyone who may see the grid sees the pinned posts first by the unchanged Phase 12.6 access gate: the lock block hides everything, and a post a viewer cannot open (a locked community, an unfinished video, a blocked author) is no tile, leaves no gap and reveals no pin; Início, Explorar, Reels, communities and the post page keep their order and show nothing new.
   5. The release is expand-only and ordered (migrations on every project, then the web, then the API and worker): an older web or API degrades to today's grid with no pin and no row, tenant isolation holds on both routes with a cross-tenant negative test, and every proof only the owner can run (the phone walk, the sketch approval, the first-day checks) is a pending row of the ledger.
-**Plans:** 9 plans
+
+**Plans:** 1/9 plans executed
 
 Plans:
 
 **Wave 1**
 
-- [ ] 12.7-01-PLAN.md — The nullable `pinned_at` column and its partial index (expand-only), the `--custom` member-guard migration that lets a member author write it, the local push and the pgTAP blocks with cross-tenant negatives
+- [x] 12.7-01-PLAN.md — The nullable `pinned_at` column and its partial index (expand-only), the `--custom` member-guard migration that lets a member author write it, the local push and the pgTAP blocks with cross-tenant negatives
 
 **Wave 2** *(blocked on Wave 1 completion)*
 
@@ -2588,7 +2589,7 @@ Phases execute in numeric order: 1 -> 2 -> 3 -> 4 -> 5 -> 05.1 -> 05.2 -> 05.3 -
 | 12.4. Abertura de chamado no suporte (INSERTED) | 22/22 | In Progress|  |
 | 12.5. Mensagem de voz no chat (INSERTED) | 18/18 | Complete    | 2026-11-17 |
 | 12.6. Grade de publicações no perfil (INSERTED) | 11/11 | Complete    | 2026-11-27 |
-| 12.7. Fixar publicações no próprio perfil (INSERTED) | 0/0 | Not started | - |
+| 12.7. Fixar publicações no próprio perfil (INSERTED) | 1/9 | In Progress|  |
 | 13. App nativo iOS e Android por tenant (white-label) | 13/32 | In Progress|  |
 
 ---

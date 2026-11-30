@@ -576,9 +576,9 @@ Added by Phase 12.6 planning (2026-11-27). A person's profile lists the posts th
 
 Added by Phase 12.7 planning (2026-11-30). An author pins up to three of their own posts so that the publications grid of their profile lists them first, like the pinned posts of the Instagram profile Phase 12.6 took as its reference: one nullable pin moment on `feed_posts`, one idempotent pin and one idempotent unpin route with an atomic limit of three, the member update guard that lets a member author write it, the "pinned first, then newest first" order of the author grid on the unchanged opaque cursor, the optional `pinned` and `canPin` payload keys, the pin row of the post page's "…" menu and the pin glyph on the pinned tile. Decisions D-911..D-925, UI-D-911..UI-D-919. The ids PIN-01..PIN-26 are the ones the Phase 12.7 research proposed; PIN-24 was reworded once, at planning, to cite D-925 (the owner's release order of 2026-11-30, which supersedes the order D-923 named) alongside D-923.
 
-- [ ] **PIN-01**: the expand-only migration adds the nullable `feed_posts.pinned_at timestamptz` and alters no existing column, row or constraint; an older API and web keep working on the migrated database *(D-923)*
-- [ ] **PIN-02**: the migration adds the partial index `feed_posts_tenant_author_pinned_idx (tenant_id, author_user_id, pinned_at desc nulls first, id desc nulls first) where pinned_at is not null and deleted_at is null`, and the pinned branch of the author grid plans through it by name with no `Seq Scan on feed_posts` on a volume fixture that includes another tenant's rows *(D-923)*
-- [ ] **PIN-03**: `app.feed_posts_member_update_guard()` allows a member author to set and clear `pinned_at` on their own post and refuses (SQLSTATE 42501) a member writing it on another's post, while `author_user_id`, `visibility`, `community_id` and `tenant_id` stay frozen *(D-912)*
+- [x] **PIN-01**: the expand-only migration adds the nullable `feed_posts.pinned_at timestamptz` and alters no existing column, row or constraint; an older API and web keep working on the migrated database *(D-923)*
+- [x] **PIN-02**: the migration adds the partial index `feed_posts_tenant_author_pinned_idx (tenant_id, author_user_id, pinned_at desc nulls first, id desc nulls first) where pinned_at is not null and deleted_at is null`, and the pinned branch of the author grid plans through it by name with no `Seq Scan on feed_posts` on a volume fixture that includes another tenant's rows *(D-923)*
+- [x] **PIN-03**: `app.feed_posts_member_update_guard()` allows a member author to set and clear `pinned_at` on their own post and refuses (SQLSTATE 42501) a member writing it on another's post, while `author_user_id`, `visibility`, `community_id` and `tenant_id` stay frozen *(D-912)*
 - [ ] **PIN-04**: `PUT /v1/feed/posts/{postId}/pin` pins the caller's own live post that is in their own grid, answers 200 `{ pinned: true }`, stores the pin moment, leaves `edited_at` null/unchanged and emits no event *(D-911, D-924, D-913)*
 - [ ] **PIN-05**: `DELETE /v1/feed/posts/{postId}/pin` clears the pin of the caller's own live post and answers 200 `{ pinned: false }`; pinning an already pinned post or unpinning an unpinned one answers 200 and changes nothing, and `pinned_at` is not moved by a repeat *(D-924)*
 - [ ] **PIN-06**: a post of another author (an admin on a member's post, a second admin, a member), an unknown or another tenant's id, and a deleted post are refused with the same bare 404 with no `details`, and nothing changes *(D-912, D-924)*
@@ -593,7 +593,7 @@ Added by Phase 12.7 planning (2026-11-30). An author pins up to three of their o
 - [ ] **PIN-15**: the post payload gains the optional keys `pinned` (grid items of the author grid and the author's own post page) and `canPin` (the author's own post page), emitted only when true; Início, Explorar, Reels, community and every other post payload are byte-identical *(D-912, D-913, D-924)*
 - [ ] **PIN-16**: `canPin` is computed in the same statement from the same fragments as the write, so a post with `canPin` accepts the write and a post without it answers 404; it is never derived from `canManage` or a role *(D-912)*
 - [ ] **PIN-17**: pinning and unpinning never set `edited_at` ("editado" does not appear), and `updatePost` never writes `pinned_at`, so editing a pinned post keeps it pinned *(D-913)*
-- [ ] **PIN-18**: another tenant's post id is the bare 404 on both routes, a session on another tenant's host answers `TENANT_HOST_MISMATCH`, pgTAP proves the cross-tenant negative beside its positive control, and both routes are in the isolation inventory *(tenant isolation exit gate)*
+- [x] **PIN-18**: another tenant's post id is the bare 404 on both routes, a session on another tenant's host answers `TENANT_HOST_MISMATCH`, pgTAP proves the cross-tenant negative beside its positive control, and both routes are in the isolation inventory *(tenant isolation exit gate)*
 - [ ] **PIN-19**: the pin row is drawn only on `/post/[postId]`, only when the payload says `canPin`, with the wording by `pinned`, after Editar and before Copiar link, never in the feed menu or on the tile; it shows a busy state, closes on done and on the limit, and stays open on failure *(D-911, UI-D-912, UI-D-913)*
 - [ ] **PIN-20**: the pinned, unpinned, limit (with the server's number) and failure notices are catalog strings through `useToast`, no literal; `scripts/check-ui-literals.sh` passes and the module ships no words *(D-916, D-922, MOD-02)*
 - [ ] **PIN-21**: after a successful write the server action revalidates the profile so going back shows the new order with the pinned post first, never a stale grid *(D-922)*
@@ -1384,9 +1384,9 @@ Which phases cover which requirements. Updated during roadmap creation.
 | GRID-25 | Phase 12.6 | Complete |
 | GRID-26 | Phase 12.6 | Complete |
 | GRID-27 | Phase 12.6 | Complete |
-| PIN-01 | Phase 12.7 (plans 01, 09) | Pending |
-| PIN-02 | Phase 12.7 (plans 01, 05) | Pending |
-| PIN-03 | Phase 12.7 (plan 01) | Pending |
+| PIN-01 | Phase 12.7 (plans 01, 09) | Complete |
+| PIN-02 | Phase 12.7 (plans 01, 05) | Complete |
+| PIN-03 | Phase 12.7 (plan 01) | Complete |
 | PIN-04 | Phase 12.7 (plan 02) | Pending |
 | PIN-05 | Phase 12.7 (plan 02) | Pending |
 | PIN-06 | Phase 12.7 (plan 02) | Pending |
@@ -1401,7 +1401,7 @@ Which phases cover which requirements. Updated during roadmap creation.
 | PIN-15 | Phase 12.7 (plans 02, 03, 05) | Pending |
 | PIN-16 | Phase 12.7 (plans 02, 05) | Pending |
 | PIN-17 | Phase 12.7 (plan 02) | Pending |
-| PIN-18 | Phase 12.7 (plans 01, 02) | Pending |
+| PIN-18 | Phase 12.7 (plans 01, 02) | Complete |
 | PIN-19 | Phase 12.7 (plans 06, 07, 08) | Pending |
 | PIN-20 | Phase 12.7 (plan 07) | Pending |
 | PIN-21 | Phase 12.7 (plans 04, 07, 08) | Pending |
