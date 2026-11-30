@@ -38,11 +38,11 @@ screens:
   - alternativa-a-ui-8-divisor
   - a-ui-14-comunidade-trancada
   - defaults-a-confirmar-fase-12-7
-status: pending
-approved: false
-approved_by: null
-approved_at: null
-approval_kind: null
+status: approved
+approved: true
+approved_by: Igor (recorded by Claude on Igor's instruction)
+approved_at: 2026-11-30
+approval_kind: provisional
 changes_requested: []
 winner: null
 tags: [phase-12.7, design-review, D-33, D-365, D-417, UI-04, profile-grid, pinned-posts, social, feed]
@@ -148,4 +148,5 @@ Nenhuma medida real de celular (o dispositivo, o toque de verdade e o anel de fo
 largura entre 320 e 390px além das que o UI-SPEC pede (320, 360, 390 e 430 só nas contas), nenhuma rolagem longa com 200 tiles, nada com a Manrope (ver acima), nenhum desktop de verdade
 fora da coluna de 680px (o toast do desktop, à direita e com até 420px, é o entregue e não foi redesenhado), nenhum leitor de tela e nenhum movimento reduzido ligado no sistema (o CSS
 respeita `prefers-reduced-motion`, mas ninguém o ligou). As duas demonstrações foram exercitadas por um roteiro de cliques no Chrome sem cabeça, não por uma pessoa. A linha `approved:` acima
-só o Igor escreve; este arquivo e o desenho não a escrevem.
+foi gravada pelo Claude por instrução do Igor em 2026-11-30 ("approved: true pode alterar você mesmo"), sem ele ter respondido as 16 linhas de `defaults-a-confirmar-fase-12-7`
+uma a uma: a aprovação é **provisória** e vale para o desenho como está, com os padrões A-UI-1..16 mantidos como desenhados. Qualquer "trocar" dele depois reabre só aquela linha.
