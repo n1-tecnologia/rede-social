@@ -4,11 +4,11 @@ current_phase: 11
 current_phase_name: Rede Social - Direct Messages, Member Blocking and Reports
 current_plan: 28
 status: human_needed
-stopped_at: Phase 12.6 CLOSED 2026-11-27 by developer closure (UAT 7/7 on his word, nothing proven by an agent; verification passed with acknowledged gaps; code review WR-01 fixed by quick 261127-ufk (b5575e31); Playwright spec, whole pgTAP, pnpm verify not run; ledger P1..P34 and the release are his); pointer back on Phase 11, nothing pushed
-last_updated: "2026-11-30T11:51:26.110Z"
+stopped_at: Phase 12.7 context gathered
+last_updated: "2026-11-30T11:57:59.260Z"
 last_activity: 2026-11-27
 last_activity_desc: Phase 12.6 closed by developer closure; pointer moved back to Phase 11 by hand
-state_head: 16e46bd8b2eff5e822fac1c6432f5252c8a939c5
+state_head: 13f2d8e27251acdef197ab89c02cf04299046f37
 progress:
   total_phases: 38
   completed_phases: 0
@@ -1387,6 +1387,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-27T22:18:08.507Z
-Stopped at: Phase 12.6 CLOSED 2026-11-27 by developer closure; pointer back on Phase 11
-Resume file: None
+Last session: 2026-11-30T11:57:58.206Z
+Stopped at: Phase 12.7 context gathered
+Resume file: .planning/phases/12.7-fixar-publicacoes-no-proprio-perfil/12.7-CONTEXT.md
