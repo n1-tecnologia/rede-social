@@ -57,7 +57,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 - [ ] **Phase 12.4: Abertura de chamado no suporte (INSERTED)** - A member's message to support opens a case with a number and a status; the support team takes it, answers it, resolves it and closes it from an inbox with tabs by status; reverses D-221/D-225 of Phase 7 (the support chat had no status, owner or closing)
 - [x] **Phase 12.5: Mensagem de voz no chat (INSERTED)** - Anyone in a chat records a voice message on the spot (up to 5 minutes) and sends it; the other side plays it in the conversation; works in the support chat now and in the direct and group chats of Phase 11; previews read "Mensagem de voz" (completed 2026-11-17)
 - [x] **Phase 12.6: Grade de publicações no perfil (INSERTED)** - A person's profile shows the posts they published as a three-per-row square grid, like the Instagram profile in the reference print, honouring the feed's visibility rules (completed 2026-11-27)
-- [ ] **Phase 12.7: Fixar publicações no próprio perfil (INSERTED)** - [Urgent work - to be planned]
+- [ ] **Phase 12.7: Fixar publicações no próprio perfil (INSERTED)** - An author pins up to three of their own posts from the post page so that the publications grid of their profile lists them first (most recently pinned first), with a pin glyph on the tile, like the pinned posts of the Instagram profile Phase 12.6 took as its reference; pinning changes only the order of the profile grid
 - [ ] **Phase 13: App nativo iOS e Android por tenant (white-label)** - Post-MVP, additive: each tenant gets its own native iOS and Android app (stage 1: a native shell around the web's own screens), fixed to the tenant's host, with every feature of the web app (member area and tenant admin), native push and links that open the app; the web, the PWA and the API stay as they are for a browser
 
 **MVP scope** (user decision 2026-09-25): the MVP is the pilot going live, closed by the go-live gate (D-344, 2026-10-01: Phase 8 runs the full gate, and the MVP is declared closed at 08.1's exit gate). It covers Phases 1-8 and their decimal insertions (01.1, 05.1, 05.2, 05.3). The "Rede social" module (Phases 9-11) is V2 scope promoted into this milestone; it is post-MVP, runs after Phase 8, and no MVP phase may depend on it.
@@ -2408,14 +2408,59 @@ Plans:
 
 ### Phase 12.7: Fixar publicações no próprio perfil (pin na grade do perfil) (INSERTED)
 
-**Goal:** [Urgent work - to be planned]
-**Requirements**: TBD
-**Depends on:** Phase 12.6
-**Plans:** 0 plans
+**Goal:** A person can pin up to three of their own posts so that they appear first in the publications grid of their profile, like the pinned posts of the Instagram profile that Phase 12.6 took as its reference (`.planning/phases/12.6-grade-de-publicacoes-no-perfil/reference-instagram-profile.png`). The grid itself (three squares per row, newest first, the Publicações count, the lock block, the empty states) shipped in Phase 12.6; this phase adds only a pin row in the post's own "…" menu on the post page, the stored pin moment, the ordering rule "pinned first (most recently pinned first), then the rest newest first", and the pin glyph on a pinned tile. Pinning changes ONLY the order of the profile grid: the feed (Início, Explorar), Reels, communities and the post page keep their order and show nothing new, and it is not a moderation tool (nobody pins someone else's post).
+**Scope**: Post-MVP, additive to the profile grid. Requested on 2026-11-30 from the owner's words ("na página só do seu próprio perfil", "esses posts pinados vão aparecer no topo da lista"). It is the NEXT step of the Instagram-style profile he builds one step at a time; the magnifier search, the banner, tabs (reels grid), view counters and the Editar / Compartilhar / Contato buttons stay deferred. Decisions: `12.7-CONTEXT.md` (D-911..D-925; D-925, decided 2026-11-30, sets this phase's release order: migrations on every project, then the web, then the API and worker, because the deployed web parses the post payload strictly).
+**Depends on:** Phase 12.6 (the author grid, its access gate, `ProfilePostGrid` and `ProfilePostTile`, the post page's `PostMenu`)
+**Requirements**: PIN-01..PIN-26 (new `### Pinned profile posts (Phase 12.7)` group added by Phase 12.7 planning, 2026-11-30)
+**UI hint**: yes - the pin row of the post's menu, the pinned tile (a pin glyph in the top-left corner beside the video or carousel glyph) and the three notices are new designed surfaces behind sketch gate 028 (the owner writes the approval line; executors never do).
+**Success Criteria** (what must be TRUE; decisions in `12.7-CONTEXT.md`, the design contract in `12.7-UI-SPEC.md`):
+
+  1. An author opens one of their own posts, taps "…" and "Fixar no perfil", and sees a short notice and the row flip to "Desafixar do perfil"; pinning never marks the post "editado"; nobody else ever sees the row (not an admin or a moderator on someone else's post, not the feed's menu, not the grid tile, not a member with the `social` module off), and an API or web older than the release shows no row at all.
+  2. An author never holds more than three pinned posts: the fourth is refused with "Você já fixou 3 publicações. Desafixe uma antes." and nothing changes; two taps at once or two tabs cannot leave four; deleting a pinned post frees its slot with no cleanup; pinning an already pinned post or unpinning an unpinned one answers success and changes nothing.
+  3. Going back to the profile shows the pinned posts first, the most recently pinned first, each with a pin glyph in the top-left corner of its tile (beside the play or carousel glyph in the top-right corner when it has one), then every other post newest first; a page still holds 24 tiles, no tile repeats or is skipped across pages, and the Publicações count is unchanged.
+  4. Everyone who may see the grid sees the pinned posts first by the unchanged Phase 12.6 access gate: the lock block hides everything, and a post a viewer cannot open (a locked community, an unfinished video, a blocked author) is no tile, leaves no gap and reveals no pin; Início, Explorar, Reels, communities and the post page keep their order and show nothing new.
+  5. The release is expand-only and ordered (migrations on every project, then the web, then the API and worker): an older web or API degrades to today's grid with no pin and no row, tenant isolation holds on both routes with a cross-tenant negative test, and every proof only the owner can run (the phone walk, the sketch approval, the first-day checks) is a pending row of the ledger.
+**Plans:** 9 plans
 
 Plans:
 
-- [ ] TBD (run /gsd-plan-phase 12.7 to break down)
+**Wave 1**
+
+- [ ] 12.7-01-PLAN.md — The nullable `pinned_at` column and its partial index (expand-only), the `--custom` member-guard migration that lets a member author write it, the local push and the pgTAP blocks with cross-tenant negatives
+
+**Wave 2** *(blocked on Wave 1 completion)*
+
+- [ ] 12.7-02-PLAN.md — `PUT` and `DELETE /v1/feed/posts/{postId}/pin`: the contract keys, the author-only statement, the atomic limit of three under an advisory lock, the typed refusal, the isolation sweep (the backend tracer)
+
+**Wave 3** *(blocked on Wave 2 completion)*
+
+- [ ] 12.7-03-PLAN.md — The grid's order: page 1 of `GET /v1/feed?authorId=` lists the pinned posts first and the rest newest first in one statement on the unchanged cursor, under the unchanged access gate
+- [ ] 12.7-04-PLAN.md — Web data layer: `pinPost` and `unpinPost`, the two server actions with the typed-limit mapping and the profile revalidation
+
+**Wave 4** *(blocked on Wave 3 completion)*
+
+- [ ] 12.7-05-PLAN.md — `canPin` and `pinned` on the author's own post page from the write's own predicate, the plan pins of the two real statements and the detail budget
+
+**Wave 5** *(blocked on Wave 4 completion)*
+
+- [ ] 12.7-06-PLAN.md — The module UI: the pin row and its busy state in `PostMenu`, the pinned tile's top-left chip and text clearance (gated on sketch 028)
+
+**Wave 6** *(blocked on Wave 5 completion)*
+
+- [ ] 12.7-07-PLAN.md — The web wiring: catalogs, the notices through `usePinPost`, the pinned tile's accessible name and view, the scroll after a write (gated)
+
+**Wave 7** *(blocked on Wave 6 completion)*
+
+- [ ] 12.7-08-PLAN.md — The Playwright spec on a phone viewport and its affected-map entry (gated)
+
+**Wave 8** *(blocked on Wave 7 completion)*
+
+- [ ] 12.7-09-PLAN.md — Release notes in `docs/DEPLOY.md` (web before API), the owner's ledger `12.7-MANUAL-PROOFS.md`, the api-coverage line and the phase exit gate
+
+**Cross-cutting constraints:**
+
+- Precondition for every task of plans 06, 07 and 08 (D-33, D-365, D-417): `grep -q '^approved: true' .planning/sketches/028-phase-12.7-designed-screens/README.md` succeeds; if it does not, the executor stops and reports that the sketch gate is pending; the guard is the first clause of each task's verify command; the API plans 01 to 05 and the data layer 04 never wait for it
+- Nothing is pushed, deployed, applied to a hosted project or run against production by an agent; every `supabase` command carries `--local`
 
 ### Phase 13: App nativo iOS e Android por tenant (white-label)
 
