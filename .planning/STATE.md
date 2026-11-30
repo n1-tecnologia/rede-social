@@ -4,17 +4,17 @@ current_phase: 11
 current_phase_name: Rede Social - Direct Messages, Member Blocking and Reports
 current_plan: 28
 status: human_needed
-stopped_at: "Phase 12.6 CLOSED 2026-11-27 by developer closure (UAT 7/7 on his word, nothing proven by an agent; verification passed with acknowledged gaps; code review WR-01 fixed by quick 261127-ufk (b5575e31); Playwright spec, whole pgTAP, pnpm verify not run; ledger P1..P34 and the release are his); pointer back on Phase 11, nothing pushed"
-last_updated: "2026-11-28T01:01:34.232Z"
+stopped_at: Phase 12.6 CLOSED 2026-11-27 by developer closure (UAT 7/7 on his word, nothing proven by an agent; verification passed with acknowledged gaps; code review WR-01 fixed by quick 261127-ufk (b5575e31); Playwright spec, whole pgTAP, pnpm verify not run; ledger P1..P34 and the release are his); pointer back on Phase 11, nothing pushed
+last_updated: "2026-11-30T11:51:26.110Z"
 last_activity: 2026-11-27
 last_activity_desc: Phase 12.6 closed by developer closure; pointer moved back to Phase 11 by hand
-state_head: b5575e31688c6dccc961a6040e50c8b02ccbb45d
+state_head: 16e46bd8b2eff5e822fac1c6432f5252c8a939c5
 progress:
-  total_phases: 37
-  completed_phases: 1
+  total_phases: 38
+  completed_phases: 0
   total_plans: 550
   completed_plans: 522
-  percent: 3
+  percent: 0
 ---
 
 # Project State
@@ -35,7 +35,7 @@ Plan: 28 of 28
 Status: Waiting for the owner's closure word on Phase 11. Phase 12.6 is CLOSED (developer closure on his word, 2026-11-27; ledger P1..P34, the release and the provisional sketch 027 approval are his; WR-01 of its review is fixed by quick 261127-ufk, b5575e31); Phase 11.1 is CLOSED too
 Last activity: 2026-11-27 - Completed quick task 261127-ufk: Phase 12.6 WR-01 (a failed count read no longer hides the social block)
 
-Progress: [███████████████████░] 160/162 plans ([░░░░░░░░░░] 3%)
+Progress: [███████████████████░] 160/162 plans ([░░░░░░░░░░] 0%)
 
 ## Performance Metrics
 
@@ -1375,6 +1375,7 @@ None yet.
 - Phase 12.5 inserted after Phase 12: Mensagem de voz no chat: gravar e enviar áudio (até 5 min) em todos os chats; pedido do Igor em 2026-11-17
 - Phase 11.1 inserted after Phase 11: Permissões do comprador por produto numa comunidade (the Escopo por produto delivery of the cronograma artifact; inserted 2026-11-23 on Igor's word, STATE pointer stays on Phase 11)
 - Phase 12.6 inserted after Phase 12: Grade de publicações no perfil (3 por linha, estilo Instagram): first step of the profile-tab request of 2026-11-27
+- Phase 12.7 inserted after Phase 12: Fixar publicações no próprio perfil: o dono fixa e desafixa as próprias publicações na grade do /perfil e as fixadas aparecem no topo da grade (continuação da 12.6)
 
 ## Deferred Items
 
