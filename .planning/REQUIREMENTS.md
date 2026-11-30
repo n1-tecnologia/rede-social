@@ -595,7 +595,7 @@ Added by Phase 12.7 planning (2026-11-30). An author pins up to three of their o
 - [x] **PIN-17**: pinning and unpinning never set `edited_at` ("editado" does not appear), and `updatePost` never writes `pinned_at`, so editing a pinned post keeps it pinned *(D-913)*
 - [x] **PIN-18**: another tenant's post id is the bare 404 on both routes, a session on another tenant's host answers `TENANT_HOST_MISMATCH`, pgTAP proves the cross-tenant negative beside its positive control, and both routes are in the isolation inventory *(tenant isolation exit gate)*
 - [ ] **PIN-19**: the pin row is drawn only on `/post/[postId]`, only when the payload says `canPin`, with the wording by `pinned`, after Editar and before Copiar link, never in the feed menu or on the tile; it shows a busy state, closes on done and on the limit, and stays open on failure *(D-911, UI-D-912, UI-D-913)*
-- [ ] **PIN-20**: the pinned, unpinned, limit (with the server's number) and failure notices are catalog strings through `useToast`, no literal; `scripts/check-ui-literals.sh` passes and the module ships no words *(D-916, D-922, MOD-02)*
+- [x] **PIN-20**: the pinned, unpinned, limit (with the server's number) and failure notices are catalog strings through `useToast`, no literal; `scripts/check-ui-literals.sh` passes and the module ships no words *(D-916, D-922, MOD-02)*
 - [ ] **PIN-21**: after a successful write the server action revalidates the profile so going back shows the new order with the pinned post first, never a stale grid *(D-922)*
 - [ ] **PIN-22**: a pinned tile draws the pin chip in the top-left corner (at most one glyph per corner, the video or carousel chip stays in the opposite corner), its accessible name says "fixada", and an unpinned tile is byte-identical to Phase 12.6 *(D-919)*
 - [ ] **PIN-23**: an API older than the web (no `pinned`, no `canPin`) shows today's grid and no row; the web never sorts, counts or infers pins *(D-923, UI-D-919)*
@@ -1403,7 +1403,7 @@ Which phases cover which requirements. Updated during roadmap creation.
 | PIN-17 | Phase 12.7 (plan 02) | Complete |
 | PIN-18 | Phase 12.7 (plans 01, 02) | Complete |
 | PIN-19 | Phase 12.7 (plans 06, 07, 08) | Pending |
-| PIN-20 | Phase 12.7 (plan 07) | Pending |
+| PIN-20 | Phase 12.7 (plan 07) | Complete |
 | PIN-21 | Phase 12.7 (plans 04, 07, 08) | Pending |
 | PIN-22 | Phase 12.7 (plans 06, 07, 08) | Pending |
 | PIN-23 | Phase 12.7 (plans 04, 07, 09) | Pending |
