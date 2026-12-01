@@ -190,6 +190,11 @@ export type PostCardLabels = {
 export type PostCardProps = {
   post: PostCardView;
   captionTruncateAt: number;
+  /**
+   * The search term to mark in the legend (12.8-08, D-933). Data, never a word the module ships;
+   * absent, the card renders exactly as before.
+   */
+  highlight?: string;
   /** BCP-47 tag from the host: the module formats numbers for it but ships no words (PWA-03). */
   locale: string;
   labels: PostCardLabels;
@@ -313,6 +318,7 @@ const CARD = `${CARD_PHONE} md:rounded-2xl md:shadow-[0_1px_3px_rgba(22,35,59,.0
 export function PostCard({
   post,
   captionTruncateAt,
+  highlight,
   locale,
   labels,
   onLike,
@@ -411,7 +417,12 @@ export function PostCard({
         onOpenVideo={onOpenVideo && !readOnly ? openVideo : undefined}
         labels={labels.media}
       />
-      <PostCaption caption={post.caption} truncateAt={captionTruncateAt} moreLabel={labels.more} />
+      <PostCaption
+        caption={post.caption}
+        truncateAt={captionTruncateAt}
+        moreLabel={labels.more}
+        highlight={highlight}
+      />
 
       {readOnly || rowless ? (
         // UI-D-374: the same row and gutter, no controls at all, the segments as plain text on the

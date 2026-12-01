@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { Fragment, type ReactNode } from 'react';
 import { LINK_URL_PATTERN, trimMatchedUrl } from './url';
 
 /**
@@ -31,6 +31,17 @@ export interface LinkifyOptions {
    * the default brand ink everywhere else.
    */
   linkClassName?: string;
+  /**
+   * An optional per-piece renderer for the TEXT the linker emits (the search highlight, 12.8-08).
+   * It is applied to every plain run (`offset` = the run's start in `text`, `inLink` false) and to
+   * every link's visible text (`offset` = the link's start, `inLink` true). The link itself stays ONE
+   * `<a>` with the same `href`, `target`, `rel` and class: the hook only decides what sits inside it,
+   * so a highlight can mark a stretch of a URL without forking this linker (T-12.8-20) and without
+   * opening an HTML sink (the hook receives and returns React nodes, never markup). Absent, the
+   * output is exactly what it was before the option existed, for the chat bubble, the comments and
+   * the reels alike.
+   */
+  renderText?: (text: string, offset: number, inLink: boolean) => ReactNode;
 }
 
 /**
@@ -39,6 +50,13 @@ export interface LinkifyOptions {
  */
 export function linkify(text: string, options: LinkifyOptions = {}): ReactNode[] {
   const className = options.linkClassName ?? DEFAULT_LINK_CLASS;
+  const renderText = options.renderText;
+  const run = (piece: string, offset: number): ReactNode =>
+    renderText ? (
+      <Fragment key={`run-${offset}`}>{renderText(piece, offset, false)}</Fragment>
+    ) : (
+      piece
+    );
   const nodes: ReactNode[] = [];
   let cursor = 0;
 
@@ -47,7 +65,7 @@ export function linkify(text: string, options: LinkifyOptions = {}): ReactNode[]
     const url = trimMatchedUrl(match[0]);
     if (url.length === 0) continue;
 
-    if (start > cursor) nodes.push(text.slice(cursor, start));
+    if (start > cursor) nodes.push(run(text.slice(cursor, start), cursor));
     nodes.push(
       <a
         key={`link-${start}`}
@@ -56,12 +74,12 @@ export function linkify(text: string, options: LinkifyOptions = {}): ReactNode[]
         rel="noopener noreferrer nofollow"
         className={className}
       >
-        {url}
+        {renderText ? renderText(url, start, true) : url}
       </a>,
     );
     cursor = start + url.length;
   }
 
-  if (cursor < text.length) nodes.push(text.slice(cursor));
+  if (cursor < text.length) nodes.push(run(text.slice(cursor), cursor));
   return nodes;
 }
