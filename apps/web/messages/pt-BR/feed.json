@@ -1,6 +1,33 @@
 {
   "feed": {
     "region": "Feed principal",
+    "nav": "Buscar",
+    "search": {
+      "title": "Buscar",
+      "back": "Voltar",
+      "region": "Resultados da busca",
+      "field": {
+        "label": "Buscar publicações",
+        "placeholder": "Buscar nas publicações",
+        "clear": "Limpar busca"
+      },
+      "hint": "Busque pelo texto das publicações. Use pelo menos 3 caracteres.",
+      "empty": {
+        "title": "Nada encontrado para “{term}”",
+        "body": "A busca olha o texto das publicações. Confira a escrita ou tente outra palavra."
+      },
+      "error": {
+        "title": "Não foi possível buscar",
+        "body": "Confira sua conexão e tente de novo.",
+        "retry": "Tentar novamente"
+      },
+      "status": {
+        "found": "{count, plural, one {# publicação encontrada} other {# publicações encontradas}} para “{term}”.",
+        "foundMore": "Publicações encontradas para “{term}”. Role para ver mais.",
+        "none": "Nada encontrado para “{term}”.",
+        "error": "Não foi possível buscar."
+      }
+    },
     "post": {
       "label": "Publicação de {name}",
       "pageTitle": "Publicação",
