@@ -2,18 +2,18 @@
 gsd_state_version: "1.0"
 current_phase: "12.8"
 current_phase_name: Busca de publicações pela lupa do header
-current_plan: 10
+current_plan: 11
 status: executing
-stopped_at: Completed 12.8-09-PLAN.md
-last_updated: "2026-12-01T22:26:56.739Z"
+stopped_at: Completed 12.8-10-PLAN.md
+last_updated: "2026-12-01T22:41:12.086Z"
 last_activity: 2026-12-01
 last_activity_desc: Phase 12.8 execution started
-state_head: 400931b88141b7ff3f5625a13f337b1fec2edf18
+state_head: 2f5192621649b04458b3ec51348e4b8c87016e95
 progress:
   total_phases: 39
   completed_phases: 0
   total_plans: 572
-  completed_plans: 540
+  completed_plans: 541
   percent: 0
 ---
 
@@ -29,9 +29,9 @@ See: .planning/PROJECT.md (updated 2026-10-19)
 ## Current Position
 
 Phase: 12.8 (Busca de publicações pela lupa do header) — EXECUTING
-Current Plan: 10
+Current Plan: 11
 Total Plans in Phase: 13
-Plan: 10 of 13
+Plan: 11 of 13
 Status: Ready to execute
 Last activity: 2026-12-01 — Phase 12.8 execution started
 
@@ -439,6 +439,7 @@ Progress: [███████████████████░] 160/162
 | Phase 12.8 P07 | 5 min | 3 tasks | 7 files |
 | Phase 12.8 P08 | 7 min | 3 tasks | 9 files |
 | Phase 12.8 P09 | 4 min | 3 tasks | 6 files |
+| Phase 12.8 P10 | 10 min | 3 tasks | 8 files |
 
 ## Accumulated Context
 
@@ -1267,6 +1268,8 @@ Recent decisions affecting current work:
 - [Phase 12.8]: 12.8-07: the TopBar dense ladder keys only on a slot count of five or more; four or fewer keep today's classes byte for byte, and the platform preview is not given the ladder (screenOfTab('feed') pinned null)
 - [Phase 12.8]: 12.8-08: the mark ink is chosen by where it sits (text-inherit outside a link, neutral text-text inside one); a combining mark extends the range of the letter before it; a URL that touches the cut is pinned as the feed delivers it, no linkify or truncation rule changed
 - [Phase 12.8]: 12.8-09: SearchBar clear returns focus through an internal ref; EmptyState title takes break-words max-w-full; feed.nav + 16 feed.search strings pinned against the approved copy
+- [Phase 12.8]: 12.8-10: the first-read error card is drawn by SearchSurface, not through FeedList initialError, so a failed retry raises no toast and a second tap in flight is ignored — FeedList's retry goes through its refresh whose failure raises the generic toast; UI-D-933 and EDGE-SRCH-26 forbid both
+- [Phase 12.8]: 12.8-10: the settled status sentence is built on the server (busca/status.ts) and a page-one re-read returns it, so a retry or pull to refresh also moves the status line — the client composes no word; a screen reader would otherwise keep the failure sentence after a recovery
 
 ### Pending Todos
 
@@ -1416,6 +1419,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-01T22:26:56.340Z
-Stopped at: Completed 12.8-09-PLAN.md
+Last session: 2026-12-01T22:41:11.691Z
+Stopped at: Completed 12.8-10-PLAN.md
 Resume file: None
