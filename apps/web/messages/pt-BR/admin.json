@@ -131,6 +131,7 @@
       "placeGroup": "Onde fica {item}",
       "locked": "Início fica sempre na barra.",
       "profileNote": "O Perfil também abre pela foto no topo.",
+      "unnamedNote": "Aparece no topo até você escolher um lugar.",
       "barFull": "A barra já tem {max} itens.",
       "barMin": "A barra precisa de pelo menos {min} itens.",
       "topFull": "O topo já tem {max} itens extras.",

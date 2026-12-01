@@ -39,3 +39,17 @@ export function placementAllowed(key: string, placement: PhonePlacement): boolea
   if (placement === 'top') return !(PHONE_MENU_NEVER_TOP as readonly string[]).includes(key);
   return true;
 }
+
+/**
+ * 12.8-12 (D-945, UI-D-936 rule 4): the top keys the phone draws that the saved menu does not name.
+ * A menu saved before the lupa existed names two top items and not `feed`, yet `phoneChrome` appends the
+ * unnamed lupa after them, so the editor would open at three top items and fail its own first Save
+ * (`top_too_large`). The editor keeps such an item UNNAMED, in none of the three lists, until the
+ * administrator presses a place. Returns the keys of `topKeys`, in the given order, that none of
+ * `layout.bar`, `layout.top` and `layout.hidden` names; `[]` when there is no saved menu.
+ */
+export function unnamedTopKeys(topKeys: readonly string[], layout: PhoneLayout | null): string[] {
+  if (!layout) return [];
+  const named = new Set<string>([...layout.bar, ...layout.top, ...layout.hidden]);
+  return topKeys.filter((key) => !named.has(key));
+}

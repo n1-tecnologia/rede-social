@@ -6,7 +6,7 @@ import { notFound } from 'next/navigation';
 import { getTranslations } from 'next-intl/server';
 import { PhoneMenuEditor } from '@/components/admin/PhoneMenuEditor';
 import { requireBootstrap } from '@/lib/bootstrap';
-import { savedPhoneLayout } from '@/lib/phone-nav-layout';
+import { savedPhoneLayout, unnamedTopKeys } from '@/lib/phone-nav-layout';
 import { MAIN_SLOTS, shellTabs } from '@/lib/shell-tabs';
 import { getHostTenant } from '@/lib/tenant-host';
 import { clearPhoneMenuAction, savePhoneMenuAction } from './actions';
@@ -58,7 +58,12 @@ export default async function AdminMenuPage() {
   ];
   const keys = (list: readonly NavItem[]) =>
     list.filter((entry) => !isFixedTopSlot(entry)).map((entry) => entry.key);
-  const now = phoneChrome(nav.tabs, nav.topbar, savedPhoneLayout(branding));
+  const saved = savedPhoneLayout(branding);
+  const now = phoneChrome(nav.tabs, nav.topbar, saved);
+  // 12.8-12 (D-945): a menu saved before the lupa names two top items and not `feed`, yet the phone
+  // draws the lupa after them. The editor keeps such an item unnamed until a place is pressed.
+  const topKeys = keys(now.top);
+  const unnamed = unnamedTopKeys(topKeys, saved);
   const shell = phoneChrome(nav.tabs, nav.topbar);
 
   return (
@@ -72,7 +77,8 @@ export default async function AdminMenuPage() {
       <PhoneMenuEditor
         items={items.map(item)}
         fixed={nav.topbar.filter(isFixedTopSlot).map(item)}
-        initial={{ bar: keys(now.bar), top: keys(now.top) }}
+        initial={{ bar: keys(now.bar), top: topKeys.filter((key) => !unnamed.includes(key)) }}
+        unnamed={unnamed}
         defaults={{ bar: keys(shell.bar), top: keys(shell.top) }}
         brand={{ displayName: bootstrap.tenant.displayName, logoUrl: branding.logoUrl }}
         onSave={savePhoneMenuAction}

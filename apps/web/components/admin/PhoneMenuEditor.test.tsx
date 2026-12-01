@@ -56,9 +56,16 @@ const ITEMS = [
   { key: 'profile', label: 'Perfil', icon: 'user' },
   { key: 'store', label: 'Loja', icon: 'shopping-bag' },
 ];
+/** 12.8-12: the lupa is an ordinary item of the editor (key `feed`, label 'Buscar', glyph `search`). */
+const LUPA = { key: 'feed', label: 'Buscar', icon: 'search' };
+const ITEMS_LUPA = [...ITEMS, LUPA];
 const FIXED = [{ key: 'notifications', label: 'Notificações', icon: 'bell' }];
 const BRAND = { displayName: 'Rede Demo', logoUrl: null };
 const DEFAULTS = { bar: ['home', 'communities', 'events', 'profile'], top: [] as string[] };
+/** The shell's own menu with the lupa: no saved menu puts it at the top (UI-D-936 rule 2). */
+const DEFAULTS_LUPA = { bar: ['home', 'communities', 'events', 'profile'], top: ['feed'] };
+/** A menu saved before the lupa existed: two top items, `feed` not named (UI-D-936 rule 4). */
+const LEGACY = { bar: ['home', 'profile', 'store'], top: ['communities', 'events'] };
 
 const SAVE = 'Salvar';
 const RULES = 'O menu não segue as regras. Atualize a página e tente de novo.';
@@ -71,16 +78,20 @@ function setup(
     initial?: { bar: string[]; top: string[] };
     onSave?: (menu: unknown) => Promise<Result>;
     onClear?: () => Promise<Result>;
+    items?: typeof ITEMS;
+    defaults?: { bar: string[]; top: string[] };
+    unnamed?: string[];
   } = {},
 ) {
   const onSave = vi.fn(options.onSave ?? (async () => ({ ok: true }) as Result));
   const onClear = vi.fn(options.onClear ?? (async () => ({ ok: true }) as Result));
   render(
     <PhoneMenuEditor
-      items={ITEMS}
+      items={options.items ?? ITEMS}
       fixed={FIXED}
       initial={options.initial ?? DEFAULTS}
-      defaults={DEFAULTS}
+      defaults={options.defaults ?? DEFAULTS}
+      unnamed={options.unnamed}
       brand={BRAND}
       onSave={onSave}
       onClear={onClear}
@@ -222,5 +233,67 @@ describe('PhoneMenuEditor saving through the API (UI-D-694)', () => {
     // The scope line comes before the buttons of the footer row.
     const restore = screen.getByTestId('menu-restore');
     expect(scope.compareDocumentPosition(restore) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+});
+
+/**
+ * 12.8-12 (D-945, UI-D-936 rule 4) — a menu saved before the lupa names two top items and not `feed`:
+ * the editor opens at "2 de 2" with the lupa unnamed and saves without `top_too_large`.
+ */
+const legacy = (extra: Parameters<typeof setup>[0] = {}) =>
+  setup({
+    items: ITEMS_LUPA,
+    defaults: DEFAULTS_LUPA,
+    initial: LEGACY,
+    unnamed: ['feed'],
+    ...extra,
+  });
+const rowOf = (key: string) => document.querySelector(`[data-menu-row="${key}"]`) as HTMLElement;
+const placeButton = (key: string, where: 'bar' | 'top' | 'hidden') =>
+  rowOf(key).querySelector(`[data-menu-place="${where}"]`) as HTMLButtonElement;
+const topCounter = () =>
+  screen.getByText((text) => text.startsWith('Topo do app')).textContent as string;
+
+describe('PhoneMenuEditor with a menu saved before the lupa (UIC-39, UIC-45)', () => {
+  it('opens at 2 de 2 with the lupa unnamed, and a changed draft saves two top keys and no feed', async () => {
+    const { onSave } = legacy();
+    expect(topCounter()).toBe('Topo do app · 2 de 2 itens extras');
+    for (const where of ['bar', 'top', 'hidden'] as const) {
+      expect(placeButton('feed', where).getAttribute('aria-pressed')).toBe('false');
+    }
+    expect(placeButton('feed', 'top').disabled).toBe(true);
+    expect(placeButton('feed', 'top').title).toBe('O topo já tem 2 itens extras.');
+    expect(saveButton().disabled).toBe(true);
+
+    place('store', 'hidden');
+    expect(saveButton().disabled).toBe(false);
+    await act(async () => fireEvent.click(saveButton()));
+    expect(onSave).toHaveBeenCalledWith({
+      bar: ['home', 'profile'],
+      top: ['communities', 'events'],
+      hidden: ['store'],
+    });
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(toast.show).toHaveBeenCalledWith({ tone: 'success', message: 'Menu salvo.' });
+  });
+
+  it('a reorder of the two named top items enables Save and the saved top has no feed', async () => {
+    const { onSave } = legacy();
+    const first = document.querySelector('[data-menu-item="communities"] button') as HTMLElement;
+    first.focus();
+    fireEvent.keyDown(first, { key: 'ArrowRight' });
+    expect(saveButton().disabled).toBe(false);
+    await act(async () => fireEvent.click(saveButton()));
+    expect(onSave).toHaveBeenCalledWith({
+      bar: ['home', 'profile', 'store'],
+      top: ['events', 'communities'],
+      hidden: [],
+    });
+  });
+
+  it('rendered with no unnamed prop it is the editor as shipped', () => {
+    setup({ items: ITEMS_LUPA, defaults: DEFAULTS_LUPA, initial: LEGACY });
+    expect(document.querySelector('[data-menu-unnamed]')).toBeNull();
+    expect(placeButton('feed', 'hidden').getAttribute('aria-pressed')).toBe('true');
   });
 });

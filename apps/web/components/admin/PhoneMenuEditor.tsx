@@ -44,6 +44,12 @@ export interface PhoneMenuEditorProps {
   onSave: (menu: PhoneMenu) => Promise<PhoneMenuSaveOutcome>;
   /** Forgets the saved menu, back to the shell's own (`clearPhoneMenuAction`). */
   onClear: () => Promise<PhoneMenuSaveOutcome>;
+  /**
+   * 12.8-12 (D-945, UI-D-936 rule 4): the items the saved menu does not name (the lupa of a menu saved
+   * before this phase). They keep their own default place at the top, count toward no list and are never
+   * sent, until the administrator presses one of their three places. Absent: the editor as shipped.
+   */
+  unnamed?: readonly string[];
 }
 
 /** What a save or a clear answers: done, or a refusal the editor words (`admin.menu.errors`). */
@@ -81,6 +87,7 @@ export function PhoneMenuEditor({
   brand,
   onSave,
   onClear,
+  unnamed: unnamedProp,
 }: PhoneMenuEditorProps) {
   const t = useTranslations('admin.menu');
   const router = useRouter();
@@ -89,6 +96,8 @@ export function PhoneMenuEditor({
   const [bar, setBar] = useState<string[]>(initial.bar);
   const [top, setTop] = useState<string[]>(initial.top);
   const [saved, setSaved] = useState<PhoneMenuPlaces>(initial);
+  const [unnamed, setUnnamed] = useState<string[]>([...(unnamedProp ?? [])]);
+  const [savedUnnamed, setSavedUnnamed] = useState<string[]>([...(unnamedProp ?? [])]);
   const [announcement, setAnnouncement] = useState('');
   const [pending, setPending] = useState(false);
   /** The refusal or failure sentence of the footer row, or `null` (`role="alert"`). */
@@ -107,11 +116,20 @@ export function PhoneMenuEditor({
   const byKey = new Map(items.map((item) => [item.key, item]));
   const hidden = items
     .map((item) => item.key)
-    .filter((key) => !bar.includes(key) && !top.includes(key));
-  const placeOf = (key: string): PhonePlacement =>
-    bar.includes(key) ? 'bar' : top.includes(key) ? 'top' : 'hidden';
-  const dirty = !same(bar, saved.bar) || !same(top, saved.top);
-  const isDefault = same(bar, defaults.bar) && same(top, defaults.top);
+    .filter((key) => !bar.includes(key) && !top.includes(key) && !unnamed.includes(key));
+  const placeOf = (key: string): PhonePlacement | 'unnamed' =>
+    unnamed.includes(key)
+      ? 'unnamed'
+      : bar.includes(key)
+        ? 'bar'
+        : top.includes(key)
+          ? 'top'
+          : 'hidden';
+  // Opening a legacy menu is not a change; naming an unnamed item is (pressing "Oculto" on the lupa
+  // alters neither list, and it must still be savable).
+  const dirty = !same(bar, saved.bar) || !same(top, saved.top) || !same(unnamed, savedUnnamed);
+  // The top as the phone draws it: the named items, then the unnamed ones.
+  const isDefault = same(bar, defaults.bar) && same([...top, ...unnamed], defaults.top);
 
   /** Why a place is refused for an item, or `null` when it may take it. */
   const blocked = (key: string, place: PhonePlacement): string | null => {
@@ -126,6 +144,7 @@ export function PhoneMenuEditor({
 
   const place = (key: string, next: PhonePlacement) => {
     if (blocked(key, next) !== null) return;
+    setUnnamed((current) => current.filter((value) => value !== key));
     setBar((current) =>
       next === 'bar'
         ? current.includes(key)
@@ -191,6 +210,7 @@ export function PhoneMenuEditor({
       return;
     }
     setSaved({ bar: [...bar], top: [...top] });
+    setSavedUnnamed([...unnamed]);
     toast.show({ tone: 'success', message: t('saved') });
     router.refresh();
   };
@@ -198,6 +218,7 @@ export function PhoneMenuEditor({
   const restore = () => {
     setBar([...defaults.bar]);
     setTop([...defaults.top]);
+    setUnnamed([]);
   };
 
   /** One draggable icon of a bar in the preview. */
@@ -271,6 +292,23 @@ export function PhoneMenuEditor({
               >
                 {top.map((key, index) => handle('top', key, index, top.length))}
               </Reorder.Group>
+              {unnamed.map((key) => {
+                const item = byKey.get(key);
+                if (!item) return null;
+                const Icon = iconFor(item.icon);
+                const named = `${item.label}, ${t('unnamedNote')}`;
+                return (
+                  <span
+                    key={key}
+                    data-menu-unnamed={key}
+                    title={named}
+                    className="flex size-9 shrink-0 items-center justify-center rounded-full bg-brand/10 text-brand"
+                  >
+                    <Icon aria-hidden size={18} strokeWidth={1.8} />
+                    <span className="sr-only">{named}</span>
+                  </span>
+                );
+              })}
               {fixed.map((item) => {
                 const Icon = iconFor(item.icon);
                 return (
@@ -335,7 +373,13 @@ export function PhoneMenuEditor({
             const Icon = iconFor(item.icon);
             const now = placeOf(item.key);
             const note =
-              item.key === 'home' ? t('locked') : item.key === 'profile' ? t('profileNote') : null;
+              now === 'unnamed'
+                ? t('unnamedNote')
+                : item.key === 'home'
+                  ? t('locked')
+                  : item.key === 'profile'
+                    ? t('profileNote')
+                    : null;
             const groupId = `menu-place-${item.key}`;
             return (
               <li

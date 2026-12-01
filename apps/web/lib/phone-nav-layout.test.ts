@@ -1,7 +1,7 @@
 import { PHONE_MENU_BAR_ONLY, PHONE_MENU_NEVER_TOP, resolveBranding } from '@rede-social/contracts';
 import { describe, expect, it } from 'vitest';
 import * as phoneNavLayout from './phone-nav-layout';
-import { placementAllowed, savedPhoneLayout } from './phone-nav-layout';
+import { placementAllowed, savedPhoneLayout, unnamedTopKeys } from './phone-nav-layout';
 
 /**
  * 12.3-16 (D-695, D-697, UI-D-694) — the phone's menu the tenant's administrator arranges
@@ -30,7 +30,11 @@ describe('the saved phone menu', () => {
   });
 
   it('no longer offers the cookie names, writer or readers (D-695)', () => {
-    expect(Object.keys(phoneNavLayout).sort()).toEqual(['placementAllowed', 'savedPhoneLayout']);
+    expect(Object.keys(phoneNavLayout).sort()).toEqual([
+      'placementAllowed',
+      'savedPhoneLayout',
+      'unnamedTopKeys',
+    ]);
   });
 });
 
@@ -60,5 +64,40 @@ describe('placementAllowed', () => {
       expect(placementAllowed(key, 'hidden')).toBe(false);
     }
     for (const key of PHONE_MENU_NEVER_TOP) expect(placementAllowed(key, 'top')).toBe(false);
+  });
+});
+
+/**
+ * 12.8-12 (D-945, UI-D-936 rule 4) — the top keys the saved menu does not name stay unnamed in the
+ * editor, so a menu saved before the lupa (two top items, no `feed`) opens at "2 de 2" and saves.
+ */
+describe('unnamedTopKeys', () => {
+  const layout = (bar: string[], top: string[], hidden: string[]) => ({ bar, top, hidden });
+
+  it('is empty when there is no saved menu, whatever the keys', () => {
+    expect(unnamedTopKeys(['feed'], null)).toEqual([]);
+    expect(unnamedTopKeys(['feed', 'events'], null)).toEqual([]);
+  });
+
+  it('returns the lupa for a legacy menu that names two top items and not feed', () => {
+    const legacy = layout(['home', 'profile'], ['communities', 'events'], []);
+    expect(unnamedTopKeys(['communities', 'events', 'feed'], legacy)).toEqual(['feed']);
+  });
+
+  it.each([
+    ['top', layout(['home'], ['feed'], [])],
+    ['bar', layout(['home', 'feed'], [], [])],
+    ['hidden', layout(['home'], [], ['feed'])],
+  ])('is empty when the menu names feed in %s', (_where, saved) => {
+    expect(unnamedTopKeys(['feed'], saved)).toEqual([]);
+  });
+
+  it('keeps the order of the given keys for several unnamed keys', () => {
+    const saved = layout(['home'], ['events'], []);
+    expect(unnamedTopKeys(['events', 'reels', 'feed'], saved)).toEqual(['reels', 'feed']);
+  });
+
+  it('is empty for an empty key list', () => {
+    expect(unnamedTopKeys([], layout(['home'], [], []))).toEqual([]);
   });
 });
