@@ -1,5 +1,6 @@
 import { sqlClient } from '@rede-social/core/db';
 import { type FeedPage, type FeedPost, feedPageSchema } from '@rede-social/module-feed/contracts';
+import { feedRoutes } from '@rede-social/module-feed/server';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   adminSql,
@@ -21,6 +22,8 @@ import {
  * so the seeded posts of other suites can never match. Test ORDER is load-bearing (`fileParallelism: false`, declaration
  * order): the tracer publishes once, the refusals read; plans 12.8-03 and 12.8-04 extend this file after them.
  */
+
+type Envelope = { error: { code: string; message?: string; details?: Record<string, unknown> } };
 
 const PREFIX = 'Teste 12.8 ';
 const SHARED = 'srch128';
@@ -115,5 +118,89 @@ describe('12.8 tracer', () => {
       expect(Object.keys(item).sort()).toEqual(Object.keys(same ?? {}).sort());
       expect(item).not.toHaveProperty('pinned');
     }
+  });
+});
+
+const UNKNOWN_UUID = '99999999-9999-4999-8999-999999999999';
+/** A combining acute accent: three of them are a term with nothing left once the marks are folded away. */
+const ACUTE = '\u0301';
+
+/** The closed 400 of the term's own rules, with the body text so the caller can prove the term is not echoed. */
+async function refusalOf(res: Response, label: string): Promise<{ body: Envelope; text: string }> {
+  const text = await res.text();
+  expect(res.status, label).toBe(400);
+  const body = JSON.parse(text) as Envelope;
+  expect(body.error.code, label).toBe('VALIDATION_FAILED');
+  return { body, text };
+}
+
+describe('12.8 refusals', () => {
+  it.each([
+    ['q=zq (two letters)', 'zq', 'q_too_short'],
+    ['q=%20%20zq (two spaces then two letters)', '  zq', 'q_too_short'],
+    ['q= (empty)', '', 'q_too_short'],
+    ['three combining marks (marks only)', ACUTE.repeat(3), 'q_too_short'],
+    ['81 characters', 'k'.repeat(81), 'q_too_long'],
+  ])(
+    '1. %s is a 400 whose only issue is path q and the closed message',
+    async (label, term, message) => {
+      const { body, text } = await refusalOf(await search(term, tokens.member), label);
+      expect(body.error.details).toEqual({ issues: [{ path: 'q', message }] });
+      // Nothing of the input is echoed anywhere in the answer.
+      if (term.trim() !== '') expect(text).not.toContain(term.trim());
+    },
+  );
+
+  it.each([
+    ['communityId', `&communityId=${UNKNOWN_UUID}`],
+    ['media', '&media=video'],
+    ['scope', '&scope=explorar'],
+    ['authorId', `&authorId=${UNKNOWN_UUID}`],
+  ])(
+    '2. q together with %s is a 400 search_conflict, decided in the route before any feed table is read',
+    async (label, extra) => {
+      const { body } = await refusalOf(
+        await search(`gonçalves${MARK}`, tokens.member, extra),
+        label,
+      );
+      expect(body.error.details).toEqual({ issues: [{ path: 'q', message: 'search_conflict' }] });
+    },
+  );
+
+  it('3. limit=26 with a valid q stays a 400, and limit 1 and 25 are accepted', async () => {
+    await refusalOf(await search(`gonçalves${MARK}`, tokens.member, '&limit=26'), 'limit 26');
+    for (const limit of [1, 25]) {
+      const page = await pageOf(
+        await search(`gonçalves${MARK}`, tokens.member, `&limit=${limit}`),
+        `limit ${limit}`,
+      );
+      expect(page.items.length).toBeLessThanOrEqual(limit);
+    }
+  });
+
+  it('4. an unknown query key with a valid q is a 400', async () => {
+    await refusalOf(await search(`gonçalves${MARK}`, tokens.member, '&nope=1'), 'unknown key');
+  });
+
+  it('5. terms made only of wildcard characters, 3 and 80 long, are accepted as literals and match nothing', async () => {
+    for (const term of ['%_\\', '%_\\'.repeat(26).concat('%_')]) {
+      const page = await pageOf(await search(term, tokens.member), `wildcards ${term.length}`);
+      expect(page).toEqual({ items: [], nextCursor: null });
+    }
+  });
+
+  it("6. the feed module's OpenAPI document lists a q query parameter on /v1/feed (the optional q is representable)", () => {
+    // The platform-wide `/v1/openapi.json` answers 500 today for a reason outside this phase (`phoneMenu` in the branding
+    // contract is `.catch(undefined)`, which zod-openapi cannot represent), so the feed's own routes are documented here.
+    const doc = feedRoutes.getOpenAPIDocument({
+      openapi: '3.0.0',
+      info: { title: 'feed', version: '1' },
+    }) as {
+      paths: Record<string, { get?: { parameters?: { name: string; in: string }[] } }>;
+    };
+    const parameters = doc.paths['/']?.get?.parameters ?? [];
+    expect(parameters.some((parameter) => parameter.name === 'q' && parameter.in === 'query')).toBe(
+      true,
+    );
   });
 });
