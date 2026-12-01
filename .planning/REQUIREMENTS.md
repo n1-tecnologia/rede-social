@@ -637,7 +637,7 @@ Added by Phase 12.8 planning (2026-12-01). A member taps a magnifier in the app 
 - [ ] **SRCH-28**: the status line is written once per settled page one (never per keystroke), and results arriving never move focus *(D-936, D-938)*
 - [x] **SRCH-29**: `highlightRanges(caption, term)` folds per code point with an offset map, returns non-overlapping literal ranges, never builds a `RegExp` from the term, maps the typographic quotes to ASCII before folding, and returns no range without throwing for a term the database folds and the web does not *(D-934, D-942)*
 - [x] **SRCH-30**: `PostCaption` with a `highlight` draws `<mark>` pieces over escaped text, composes with `linkify` through an optional `renderText` hook (a link stays one `<a>`), shows the window rule for a first match ending after character 100, and without the prop renders byte-identically to today; a `<mark>` outside a link takes the ink `text-inherit` and inside a link the neutral `text-text`, and a URL cut at the end of the 100-character limit stays a link to the cut address while a cut at the start of the window is plain text, exactly as the feed delivers it today (pinned by a test, no rule of the feed changes); `linkify` without the hook is byte-identical for chat, comments and reels *(D-934, D-944)*
-- [ ] **SRCH-31**: every string of the UI-SPEC Copywriting Contract is in `apps/web/messages/pt-BR/feed.json` (including `feed.nav`), none is a literal in TSX, and `apps/web/i18n/messages.test.ts` and `scripts/check-ui-literals.sh` pass *(D-937, D-938, PWA-03)*
+- [x] **SRCH-31**: every string of the UI-SPEC Copywriting Contract is in `apps/web/messages/pt-BR/feed.json` (including `feed.nav`), none is a literal in TSX, and `apps/web/i18n/messages.test.ts` and `scripts/check-ui-literals.sh` pass *(D-937, D-938, PWA-03)*
 - [ ] **SRCH-32**: `docs/DEPLOY.md` gains a "Phase 12.8 release" section stating the order web then API and worker (there is no migration, D-930 as amended), the per-project volume check and the first-day checks, and the web plans refuse to run until sketch 029 carries the owner's `approved: true` *(D-939, release rule)*
 - [ ] **SRCH-33**: `12.8-MANUAL-PROOFS.md` ships with every row `pending`: the hosted statement plan and post volume, the Cloud Run and Vercel request-log check for `?q=`, the keyboard and Enter behaviour on a real phone, the screen-reader status line, the bar at 320 and 360 px on a real device, the Playwright run and the full `pnpm verify`; a row becomes `passed` only with the owner's evidence and date *(release rule, D-943)*
 - [x] **SRCH-34**: the application never writes the term or any legend to a log line, an error message, a metric label or a thrown error's message; the access log keeps writing the path only, and a unit test fails if the search route or service passes `q` or `caption` to a logger *(D-943, T-04-05)*
@@ -1480,7 +1480,7 @@ Which phases cover which requirements. Updated during roadmap creation.
 | SRCH-28 | Phase 12.8 (plans 10, 11) | Pending |
 | SRCH-29 | Phase 12.8 (plan 08) | Complete |
 | SRCH-30 | Phase 12.8 (plan 08) | Complete |
-| SRCH-31 | Phase 12.8 (plan 09) | Pending |
+| SRCH-31 | Phase 12.8 (plan 09) | Complete |
 | SRCH-32 | Phase 12.8 (plan 13) | Pending |
 | SRCH-33 | Phase 12.8 (plans 11, 13) | Pending |
 | SRCH-34 | Phase 12.8 (plans 04, 06) | Complete |
