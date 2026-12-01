@@ -485,14 +485,18 @@ describe('SearchSurface - what the body shows at each moment (UI-D-926, the four
     expect(document.body.contains(skeleton())).toBe(true);
     expect(screen.getAllByTestId('feed-skeleton')).toHaveLength(1);
     expect(cards()).toHaveLength(0);
-    expect(document.querySelector('[data-search-results]').getAttribute('aria-busy')).toBe('true');
+    expect(
+      (document.querySelector('[data-search-results]') as HTMLElement).getAttribute('aria-busy'),
+    ).toBe('true');
     // The field stays editable and shows nothing of its own while the read is in flight.
     expect(field().disabled).toBe(false);
     expect(field().value).toBe('abcd');
     expect(screen.queryByRole('progressbar')).toBeNull();
 
     await settle();
-    expect(document.querySelector('[data-search-results]').hasAttribute('aria-busy')).toBe(false);
+    expect(
+      (document.querySelector('[data-search-results]') as HTMLElement).hasAttribute('aria-busy'),
+    ).toBe(false);
   });
 
   it('(3b) the same through Enter, and typing and clearing stay possible while it is in flight', async () => {
@@ -559,7 +563,7 @@ describe('SearchSurface - the results (D-933, D-935, UI-D-929)', () => {
     expect(surface).not.toHaveProperty('comments');
     expect(surface.reels).toBeUndefined();
     expect(surface.createHref).toBeUndefined();
-    expect(document.querySelector('mark').textContent).toContain('abc');
+    expect((document.querySelector('mark') as HTMLElement).textContent).toContain('abc');
   });
 
   it('a tap on the comment control navigates to the post and never opens a sheet', () => {
