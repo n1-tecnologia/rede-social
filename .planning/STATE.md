@@ -2,18 +2,18 @@
 gsd_state_version: "1.0"
 current_phase: "12.8"
 current_phase_name: Busca de publicações pela lupa do header
-current_plan: 4
+current_plan: 5
 status: executing
-stopped_at: Completed 12.8-03-PLAN.md
-last_updated: "2026-12-01T21:39:57.032Z"
+stopped_at: Completed 12.8-04-PLAN.md
+last_updated: "2026-12-01T21:48:03.584Z"
 last_activity: 2026-12-01
 last_activity_desc: Phase 12.8 execution started
-state_head: ca440788e0e66cddff7147f5d7f1d0c893c0b204
+state_head: 2e3d51fc1768f2f43faf5c705d3812eca76bdb83
 progress:
   total_phases: 39
   completed_phases: 0
   total_plans: 572
-  completed_plans: 534
+  completed_plans: 535
   percent: 0
 ---
 
@@ -29,9 +29,9 @@ See: .planning/PROJECT.md (updated 2026-10-19)
 ## Current Position
 
 Phase: 12.8 (Busca de publicações pela lupa do header) — EXECUTING
-Current Plan: 4
+Current Plan: 5
 Total Plans in Phase: 13
-Plan: 4 of 13
+Plan: 5 of 13
 Status: Ready to execute
 Last activity: 2026-12-01 — Phase 12.8 execution started
 
@@ -433,6 +433,7 @@ Progress: [███████████████████░] 160/162
 | Phase 12.8 P01 | 6 min | 3 tasks | 6 files |
 | Phase 12.8 P02 | 10 min | 3 tasks | 1 files |
 | Phase 12.8 P03 | 8 min | 3 tasks | 1 files |
+| Phase 12.8 P04 | 6 min | 3 tasks | 4 files |
 
 ## Accumulated Context
 
@@ -1255,6 +1256,7 @@ Recent decisions affecting current work:
 - [Phase 12.8]: 12.8-02: the blocked member still finds the blocker's post in the search (viewer predicate, AD-2); the plan's 'absent in both directions' is not the product rule — app.is_blocked_by_viewer is true only for the blocker's lane
 - [Phase 12.8]: 12.8-02: a locked community's sample for the NOT_LOCKED negative must be a tenant-visibility post (app.feed_sample_post_ids) — a community-visibility sample is hidden by RLS and makes the negative vacuous
 - [Phase 12.8]: 12.8-03: the search equals the post page for a block too: a block hides the blocked author from the blocker only (AD-2); SRCH-08's 'or who blocked the viewer' wording is not product behavior anywhere — A search that hid more than the post page would itself be a difference; the owner may reword SRCH-08 or decide on the stricter rule everywhere
+- [Phase 12.8]: 12.8-04: the search log guard lets query.limit through (a number the shape event carries) and flags any other mention of q, term, needle, caption or query in a logger call; the 12.8 isolation sweep sits in its own describe like the 12.6 and 12.7 sweeps
 
 ### Pending Todos
 
@@ -1404,6 +1406,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-01T21:39:47.375Z
-Stopped at: Completed 12.8-03-PLAN.md
+Last session: 2026-12-01T21:47:58.722Z
+Stopped at: Completed 12.8-04-PLAN.md
 Resume file: None
