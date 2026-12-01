@@ -376,7 +376,12 @@ function PreviewTopBar({
         >
           <TenantLogo logoUrl={logoUrl} displayName={name} size="topbar" />
         </button>
-        {/* The TopBar's right group, gap included (`gap-1 min-[360px]:gap-3`, UI-D-423). */}
+        {/* The TopBar's right group, gap included (`gap-1 min-[360px]:gap-3`, UI-D-423). Mirrored
+            as the four-slot geometry ON PURPOSE (12.8-07, UI-D-923): the preview draws only the
+            slots it has a screen for (today at most the Reels), and the lupa, the feed's slot, has
+            no preview screen, so a fifth slot cannot occur here. The app's dense ladder (five or
+            more slots, padding and gap by width) is therefore not mirrored; giving the feed a
+            preview screen must revisit this (`preview-routes.test.ts` pins the premise). */}
         <div className="flex shrink-0 items-center gap-1 min-[360px]:gap-3">
           {shown.map(({ slot, target }) => {
             const Icon = iconFor(slot.icon);

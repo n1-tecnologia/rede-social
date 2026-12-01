@@ -33,4 +33,11 @@ describe('screenOfTab — a nav tab key to its preview screen', () => {
     expect(screenOfTab('login')).toBeNull();
     expect(screenOfTab('feed')).toBeNull();
   });
+
+  it("12.8-07: the feed (the lupa's slot) has no preview screen, so the preview's bar never holds a fifth slot and mirrors no dense ladder", () => {
+    // If this starts failing, the preview now draws the lupa: give its top bar the app's dense
+    // ladder (TopBar.tsx, five or more slots) or prove the bar still holds at most four slots.
+    expect(screenOfTab('feed')).toBeNull();
+    expect(screenOfTab('reels')).not.toBeNull();
+  });
 });
