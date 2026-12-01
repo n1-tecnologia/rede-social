@@ -610,14 +610,14 @@ Added by Phase 12.8 planning (2026-12-01). A member taps a magnifier in the app 
 - [x] **SRCH-01**: `GET /v1/feed` accepts an optional `q` query key on the existing `.strict()` schema and answers the unchanged `feedPageSchema` (no new response key), items newest first on the feed's own `(created_at, id)` keyset with the feed's opaque cursor *(D-932)*
 - [x] **SRCH-02**: a `q` combined with `communityId`, `media`, `scope` or `authorId` answers 400 `VALIDATION_FAILED` with the issue message `search_conflict` and reads no feed table *(D-932)*
 - [ ] **SRCH-03**: a page of results is read in exactly one statement against the feed tables (`FEED_LIST_STATEMENT_BUDGET = 1`, floor above zero) on the feed's own projection, so each result carries the fields, like, comment and moderation state of a feed post and never a `pinned` key *(D-932)*
-- [ ] **SRCH-04**: the list never carries a result total, a "hidden results" marker, a match position or a score, and `nextCursor` is non-null exactly when another visible match exists *(D-927, D-932)*
-- [ ] **SRCH-05**: for every viewer kind (stranger, follower, author, administrator or moderator, support user, buyer and non-buyer of a locked community, blocked pair, `social` off, `communities` off) every post the search returns is served to the same viewer by `GET /v1/feed/posts/{postId}`, and every matching post the search omits is refused by it, except another person's unfinished video, the free sample of a locked community and, while `communities` is off, community posts *(D-927)*
-- [ ] **SRCH-06**: a holder of `moderation.manage` finds every live member post, the organization's posts and the community posts they may open; nobody else gains reach; a moderator's results carry the `removal` rider exactly as Explorar does *(D-928)*
-- [ ] **SRCH-07**: with `feed` off the route answers the module 404; with `social` off no `followers` post is found while a member-community post stays findable; with `communities` off no community post is found *(D-929, D-927)*
-- [ ] **SRCH-08**: a post in a community locked for the viewer (including its free sample), a post of an author the viewer blocked or who blocked the viewer, a deleted post and a post whose community is deleted are never found *(D-927)*
+- [x] **SRCH-04**: the list never carries a result total, a "hidden results" marker, a match position or a score, and `nextCursor` is non-null exactly when another visible match exists *(D-927, D-932)*
+- [x] **SRCH-05**: for every viewer kind (stranger, follower, author, administrator or moderator, support user, buyer and non-buyer of a locked community, blocked pair, `social` off, `communities` off) every post the search returns is served to the same viewer by `GET /v1/feed/posts/{postId}`, and every matching post the search omits is refused by it, except another person's unfinished video, the free sample of a locked community and, while `communities` is off, community posts *(D-927)*
+- [x] **SRCH-06**: a holder of `moderation.manage` finds every live member post, the organization's posts and the community posts they may open; nobody else gains reach; a moderator's results carry the `removal` rider exactly as Explorar does *(D-928)*
+- [x] **SRCH-07**: with `feed` off the route answers the module 404; with `social` off no `followers` post is found while a member-community post stays findable; with `communities` off no community post is found *(D-929, D-927)*
+- [x] **SRCH-08**: a post in a community locked for the viewer (including its free sample), a post of an author the viewer blocked or who blocked the viewer, a deleted post and a post whose community is deleted are never found *(D-927)*
 - [ ] **SRCH-09**: a tenant's search never returns another tenant's post, proven in pgTAP and in the API isolation sweep with a positive control in the same block *(tenant isolation exit gate, D-927)*
 - [x] **SRCH-10**: a term matches when it occurs anywhere in `caption` ignoring case and accents with the one fold `app.imm_unaccent(lower(...))` applied to both sides in SQL, so `goncal` finds `Gonçalves` and `MUNOZ` finds `Muñoz` *(D-926, D-930)*
-- [ ] **SRCH-11**: `%`, `_` and `\` in a term are literal (`likeEscape` and `escape '\'`), a term of `%` matches only a caption containing a percent sign, and a post with an empty caption never matches *(D-926, D-930)*
+- [x] **SRCH-11**: `%`, `_` and `\` in a term are literal (`likeEscape` and `escape '\'`), a term of `%` matches only a caption containing a percent sign, and a post with an empty caption never matches *(D-926, D-930)*
 - [x] **SRCH-12**: the API trims and collapses whitespace in `q`, refuses a term whose NFD-stripped length is under `FEED_SEARCH_MIN_CHARS = 3` (including an empty `q` and a term made only of combining marks) with `q_too_short`, and a term over `FEED_SEARCH_MAX_CHARS = 80` with `q_too_long`, both as 400, before any statement runs *(D-931)*
 - [x] **SRCH-13**: the Postgres fold of the pinned divergence list and of the Portuguese letter set is asserted in pgTAP so a database whose collation or `unaccent` rules differ fails the run *(D-930)*
 - [ ] **SRCH-14**: the statement plans through the existing tenant-prefixed `feed_posts` index with no sequential scan of `feed_posts` on a volume fixture in a member lane, in the default, keyset, `communities`-off and moderator shapes, with `enable_sort = off`; nothing asserts a trigram index, because there is none *(D-930 as amended, D-932)*
@@ -1453,14 +1453,14 @@ Which phases cover which requirements. Updated during roadmap creation.
 | SRCH-01 | Phase 12.8 (plan 01) | Complete |
 | SRCH-02 | Phase 12.8 (plan 01) | Complete |
 | SRCH-03 | Phase 12.8 (plans 01, 04) | Pending |
-| SRCH-04 | Phase 12.8 (plans 01, 03) | Pending |
-| SRCH-05 | Phase 12.8 (plan 03) | Pending |
-| SRCH-06 | Phase 12.8 (plan 03) | Pending |
-| SRCH-07 | Phase 12.8 (plan 03) | Pending |
-| SRCH-08 | Phase 12.8 (plan 03) | Pending |
+| SRCH-04 | Phase 12.8 (plans 01, 03) | Complete |
+| SRCH-05 | Phase 12.8 (plan 03) | Complete |
+| SRCH-06 | Phase 12.8 (plan 03) | Complete |
+| SRCH-07 | Phase 12.8 (plan 03) | Complete |
+| SRCH-08 | Phase 12.8 (plan 03) | Complete |
 | SRCH-09 | Phase 12.8 (plans 02, 04) | Pending |
 | SRCH-10 | Phase 12.8 (plans 01, 02) | Complete |
-| SRCH-11 | Phase 12.8 (plans 01, 02, 03) | Pending |
+| SRCH-11 | Phase 12.8 (plans 01, 02, 03) | Complete |
 | SRCH-12 | Phase 12.8 (plan 01) | Complete |
 | SRCH-13 | Phase 12.8 (plan 02) | Complete |
 | SRCH-14 | Phase 12.8 (plans 02, 04) | Pending |

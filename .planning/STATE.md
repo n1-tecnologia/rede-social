@@ -2,18 +2,18 @@
 gsd_state_version: "1.0"
 current_phase: "12.8"
 current_phase_name: Busca de publicações pela lupa do header
-current_plan: 3
+current_plan: 4
 status: executing
-stopped_at: Completed 12.8-02-PLAN.md
-last_updated: "2026-12-01T21:30:31.116Z"
+stopped_at: Completed 12.8-03-PLAN.md
+last_updated: "2026-12-01T21:39:57.032Z"
 last_activity: 2026-12-01
 last_activity_desc: Phase 12.8 execution started
-state_head: 6b10288ca0070e790cfbdc4eb52ecbdcec666521
+state_head: ca440788e0e66cddff7147f5d7f1d0c893c0b204
 progress:
   total_phases: 39
   completed_phases: 0
   total_plans: 572
-  completed_plans: 533
+  completed_plans: 534
   percent: 0
 ---
 
@@ -29,9 +29,9 @@ See: .planning/PROJECT.md (updated 2026-10-19)
 ## Current Position
 
 Phase: 12.8 (Busca de publicações pela lupa do header) — EXECUTING
-Current Plan: 3
+Current Plan: 4
 Total Plans in Phase: 13
-Plan: 3 of 13
+Plan: 4 of 13
 Status: Ready to execute
 Last activity: 2026-12-01 — Phase 12.8 execution started
 
@@ -432,6 +432,7 @@ Progress: [███████████████████░] 160/162
 | Phase 12.7 P09 | 10min | 3 tasks | 4 files |
 | Phase 12.8 P01 | 6 min | 3 tasks | 6 files |
 | Phase 12.8 P02 | 10 min | 3 tasks | 1 files |
+| Phase 12.8 P03 | 8 min | 3 tasks | 1 files |
 
 ## Accumulated Context
 
@@ -1253,6 +1254,7 @@ Recent decisions affecting current work:
 - [Phase 12.8]: 12.8-01: the author's own unfinished video stays findable by its author; every other viewer finds a video post only once it is ready (A4) — Same rule as the post page and the author's grid (D-907, REELS-03)
 - [Phase 12.8]: 12.8-02: the blocked member still finds the blocker's post in the search (viewer predicate, AD-2); the plan's 'absent in both directions' is not the product rule — app.is_blocked_by_viewer is true only for the blocker's lane
 - [Phase 12.8]: 12.8-02: a locked community's sample for the NOT_LOCKED negative must be a tenant-visibility post (app.feed_sample_post_ids) — a community-visibility sample is hidden by RLS and makes the negative vacuous
+- [Phase 12.8]: 12.8-03: the search equals the post page for a block too: a block hides the blocked author from the blocker only (AD-2); SRCH-08's 'or who blocked the viewer' wording is not product behavior anywhere — A search that hid more than the post page would itself be a difference; the owner may reword SRCH-08 or decide on the stricter rule everywhere
 
 ### Pending Todos
 
@@ -1402,6 +1404,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-01T21:30:30.733Z
-Stopped at: Completed 12.8-02-PLAN.md
+Last session: 2026-12-01T21:39:47.375Z
+Stopped at: Completed 12.8-03-PLAN.md
 Resume file: None
