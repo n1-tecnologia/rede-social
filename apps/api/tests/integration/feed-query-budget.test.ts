@@ -1,4 +1,5 @@
 import { sqlClient } from '@rede-social/core/db';
+import { moduleFlags } from '@rede-social/core/server/modules/flags-cache';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   adminSql,
@@ -1176,6 +1177,176 @@ describe('GET /v1/feed/authors/{membershipId}/count — the author grid count qu
     // that matches nothing.
     await adminSql`select pg_stat_statements_reset()`;
     const open = await countAs(lab.a.membershipId, lab.a.token, HOSTS.lab);
+    expect(open.status).toBe(200);
+    expect(await feedCalls()).toBe(FEED_LIST_STATEMENT_BUDGET);
+  });
+});
+
+/**
+ * 12.8-04 (SRCH-03, SRCH-14; D-932, T-12.8-07) — `GET /v1/feed?q=` costs at most ONE statement against the feed tables for
+ * every shape of page: a full page, a page of one, a page with zero matches, a cursor page and a moderator's page. The
+ * refusals (a term under three characters, the `search_conflict`, the module off) cost ZERO because the 400 and the module
+ * 404 are decided before any read. REUSES `FEED_TABLES_PATTERN`, `feedCalls` (a SUM of `calls`, never a count of rows) and
+ * `FEED_LIST_STATEMENT_BUDGET` above, untouched, with the floor above zero on every read (a vacuous zero is a failure).
+ *
+ * The term never appears in `pg_stat_statements`: the statement text is normalised and the needle travels as a bound
+ * parameter, so nothing here asserts on text. Plan 12.8-02 pins the plan SHAPE; this pins the statement COUNT. Neither
+ * proves wall-clock cost on a hosted project (a row of the owner's ledger).
+ *
+ * Fixture: 14 organization posts of the demo admin whose captions hold a shared accented word, so a `limit=10` page is full
+ * and has a next cursor. The `feed` module is switched off for the demo tenant only inside the refusal case, in a `finally`.
+ */
+describe('GET /v1/feed?q= — the search list query budget (12.8)', () => {
+  const CAPTION = 'Orcamento busca ';
+  const RUN = Date.now().toString(36);
+  // The captions say `ação<run>`; the term is its upper-cased, accent-stripped form, so the fold is in the statement.
+  const WORD = `ação${RUN}`;
+  const TERM = `ACAO${RUN.toUpperCase()}`;
+  const NOBODY = `ninguem${Date.now().toString(36)}zz`;
+  const UNKNOWN_UUID = '99999999-9999-4999-8999-999999999999';
+
+  const searchAs = (term: string, bearer: string, extra = '') =>
+    api.request(`/v1/feed?q=${encodeURIComponent(term)}${extra}`, {
+      headers: { authorization: `Bearer ${bearer}`, 'x-tenant-host': HOSTS.demo },
+    });
+
+  beforeAll(async () => {
+    await adminSql`delete from public.feed_posts where caption like ${`${CAPTION}%`}`;
+    const [admin] = await adminSql<{ user_id: string }[]>`
+      select m.user_id::text as user_id from public.memberships m
+        join public.users u on u.id = m.user_id
+       where m.tenant_id = ${tenantId}::uuid and u.email = 'admin@rede-demo.local'`;
+    const base = Date.now() - 3_600_000;
+    for (let i = 0; i < 14; i++) {
+      await adminSql`
+        insert into public.feed_posts (tenant_id, author_user_id, caption, visibility, created_at)
+        values (${tenantId}::uuid, ${admin?.user_id ?? null}::uuid, ${`${CAPTION}${WORD} ${i}`}, 'tenant',
+                ${new Date(base - i * 1_000).toISOString()}::timestamptz)`;
+    }
+  });
+
+  afterAll(async () => {
+    await adminSql`delete from public.feed_posts where caption like ${`${CAPTION}%`}`;
+  });
+
+  it(`a full page of 10 costs at most ${FEED_LIST_STATEMENT_BUDGET} statement against the feed tables, floor above zero (SRCH-03)`, async () => {
+    await adminSql`select pg_stat_statements_reset()`;
+    const res = await searchAs(TERM, token, '&limit=10');
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { items: unknown[]; nextCursor: string | null };
+    // Not vacuous: the page is FULL and another match exists, so 10 posts were hydrated by ONE statement.
+    expect(body.items.length).toBe(10);
+    expect(body.nextCursor).not.toBeNull();
+
+    const calls = await feedCalls();
+    expect(calls).toBeGreaterThan(0);
+    expect(calls).toBeLessThanOrEqual(FEED_LIST_STATEMENT_BUDGET);
+  });
+
+  it(`a page of one costs at most ${FEED_LIST_STATEMENT_BUDGET} statement, floor above zero`, async () => {
+    await adminSql`select pg_stat_statements_reset()`;
+    const res = await searchAs(TERM, token, '&limit=1');
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as { items: unknown[] }).items.length).toBe(1);
+
+    const calls = await feedCalls();
+    expect(calls).toBeGreaterThan(0);
+    expect(calls).toBeLessThanOrEqual(FEED_LIST_STATEMENT_BUDGET);
+  });
+
+  it(`a page with zero matches costs the same: exactly ${FEED_LIST_STATEMENT_BUDGET} statement, the floor proving it was measured (EDGE-SRCH-03)`, async () => {
+    await adminSql`select pg_stat_statements_reset()`;
+    const res = await searchAs(NOBODY, token, '&limit=10');
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ items: [], nextCursor: null });
+
+    const calls = await feedCalls();
+    expect(calls).toBeGreaterThan(0);
+    expect(calls).toBe(FEED_LIST_STATEMENT_BUDGET);
+  });
+
+  it(`the cursor page that follows a full page costs at most ${FEED_LIST_STATEMENT_BUDGET} statement, floor above zero`, async () => {
+    const first = await searchAs(TERM, token, '&limit=10');
+    expect(first.status).toBe(200);
+    const firstBody = (await first.json()) as {
+      items: { id: string }[];
+      nextCursor: string | null;
+    };
+    expect(firstBody.nextCursor).not.toBeNull();
+
+    await adminSql`select pg_stat_statements_reset()`;
+    const next = await searchAs(
+      TERM,
+      token,
+      `&limit=10&cursor=${encodeURIComponent(firstBody.nextCursor ?? '')}`,
+    );
+    expect(next.status).toBe(200);
+    const more = (await next.json()) as { items: { id: string }[]; nextCursor: string | null };
+    // Not vacuous: the 14 fixture posts leave four for the second page, none of them on the first.
+    expect(more.items.length).toBe(4);
+    const seen = new Set(firstBody.items.map((item) => item.id));
+    expect(more.items.every((item) => !seen.has(item.id))).toBe(true);
+
+    const calls = await feedCalls();
+    expect(calls).toBeGreaterThan(0);
+    expect(calls).toBeLessThanOrEqual(FEED_LIST_STATEMENT_BUDGET);
+  });
+
+  it(`a moderator's page (the removal rider in the statement) costs at most ${FEED_LIST_STATEMENT_BUDGET} statement, floor above zero`, async () => {
+    await adminSql`select pg_stat_statements_reset()`;
+    const res = await searchAs(TERM, adminToken, '&limit=10');
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { items: unknown[]; nextCursor: string | null };
+    expect(body.items.length).toBe(10);
+    expect(body.nextCursor).not.toBeNull();
+
+    const calls = await feedCalls();
+    expect(calls).toBeGreaterThan(0);
+    expect(calls).toBeLessThanOrEqual(FEED_LIST_STATEMENT_BUDGET);
+  });
+
+  it('a term under three characters, a search_conflict and the feed module off cost ZERO feed statements, each beside an open read above zero', async () => {
+    // The refused short term: the 400 is decided from the query string alone.
+    await adminSql`select pg_stat_statements_reset()`;
+    const short = await searchAs('ab', token);
+    expect(short.status).toBe(400);
+    expect(await feedCalls()).toBe(0);
+
+    // The conflict: `q` with `authorId` is decided in the route, before the target is resolved or a table is read.
+    await adminSql`select pg_stat_statements_reset()`;
+    const conflict = await searchAs(TERM, token, `&authorId=${UNKNOWN_UUID}`);
+    expect(conflict.status).toBe(400);
+    expect(await feedCalls()).toBe(0);
+
+    // The module off for the demo tenant: the module 404 happens before any read. Restored in a `finally`.
+    const [previous] = await adminSql<{ enabled: boolean }[]>`
+      select enabled from public.tenant_modules where tenant_id = ${tenantId}::uuid and module_key = 'feed'`;
+    const write = async (value: boolean | null) => {
+      if (value === null) {
+        await adminSql`
+          delete from public.tenant_modules where tenant_id = ${tenantId}::uuid and module_key = 'feed'`;
+      } else {
+        await adminSql`
+          insert into public.tenant_modules (tenant_id, module_key, enabled)
+          values (${tenantId}::uuid, 'feed', ${value})
+          on conflict (tenant_id, module_key) do update set enabled = ${value}, updated_at = now()`;
+      }
+      moduleFlags.invalidate(tenantId);
+    };
+    try {
+      await write(false);
+      await adminSql`select pg_stat_statements_reset()`;
+      const off = await searchAs(TERM, token);
+      expect(off.status).toBe(404);
+      expect(await feedCalls()).toBe(0);
+    } finally {
+      await write(previous ? previous.enabled : null);
+    }
+
+    // Positive control, same test: the open read is measured above zero, so the zeros above are the refusals and not a
+    // pattern that matches nothing.
+    await adminSql`select pg_stat_statements_reset()`;
+    const open = await searchAs(TERM, token, '&limit=10');
     expect(open.status).toBe(200);
     expect(await feedCalls()).toBe(FEED_LIST_STATEMENT_BUDGET);
   });
