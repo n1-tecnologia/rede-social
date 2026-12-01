@@ -2,18 +2,18 @@
 gsd_state_version: "1.0"
 current_phase: "12.8"
 current_phase_name: Busca de publicações pela lupa do header
-current_plan: 7
+current_plan: 8
 status: executing
-stopped_at: Completed 12.8-06-PLAN.md
-last_updated: "2026-12-01T22:03:07.978Z"
+stopped_at: Completed 12.8-07-PLAN.md
+last_updated: "2026-12-01T22:10:13.675Z"
 last_activity: 2026-12-01
 last_activity_desc: Phase 12.8 execution started
-state_head: cd26a0bf093e7e99969be0aaaf6e82549bd99d00
+state_head: 4ff0e6869d519299c3149c90a11992aa69e5f597
 progress:
   total_phases: 39
   completed_phases: 0
   total_plans: 572
-  completed_plans: 537
+  completed_plans: 538
   percent: 0
 ---
 
@@ -29,9 +29,9 @@ See: .planning/PROJECT.md (updated 2026-10-19)
 ## Current Position
 
 Phase: 12.8 (Busca de publicações pela lupa do header) — EXECUTING
-Current Plan: 7
+Current Plan: 8
 Total Plans in Phase: 13
-Plan: 7 of 13
+Plan: 8 of 13
 Status: Ready to execute
 Last activity: 2026-12-01 — Phase 12.8 execution started
 
@@ -436,6 +436,7 @@ Progress: [███████████████████░] 160/162
 | Phase 12.8 P04 | 6 min | 3 tasks | 4 files |
 | Phase 12.8 P05 | 8 min | 3 tasks | 7 files |
 | Phase 12.8 P06 | 6 min | 2 tasks | 4 files |
+| Phase 12.8 P07 | 5 min | 3 tasks | 7 files |
 
 ## Accumulated Context
 
@@ -1261,6 +1262,7 @@ Recent decisions affecting current work:
 - [Phase 12.8]: 12.8-04: the search log guard lets query.limit through (a number the shape event carries) and flags any other mention of q, term, needle, caption or query in a logger call; the 12.8 isolation sweep sits in its own describe like the 12.6 and 12.7 sweeps
 - [Phase 12.8]: 12.8-05: the platform shell's absence of the lupa is asserted on enabledModulesForBootstrap (empty set and a set without feed), because a super_admin has no bootstrap list; the lab list order is feed, reels, events, social
 - [Phase 12.8]: 12.8-06: a 400 from the search API is the hint, never an error (covers an API older than the web); the loader logs status and code or kind only, never the term
+- [Phase 12.8]: 12.8-07: the TopBar dense ladder keys only on a slot count of five or more; four or fewer keep today's classes byte for byte, and the platform preview is not given the ladder (screenOfTab('feed') pinned null)
 
 ### Pending Todos
 
@@ -1410,6 +1412,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-01T22:03:07.589Z
-Stopped at: Completed 12.8-06-PLAN.md
+Last session: 2026-12-01T22:10:13.290Z
+Stopped at: Completed 12.8-07-PLAN.md
 Resume file: None
