@@ -625,7 +625,7 @@ Added by Phase 12.8 planning (2026-12-01). A member taps a magnifier in the app 
 - [ ] **SRCH-16**: the plans record the revisit trigger of D-930 (a rare term above about 500 ms p95 on a hosted project, about 250,000 posts in one tenant, opens its own phase with a security review of an option-B definer function), and the owner's ledger carries the read-only volume check *(D-930)*
 - [ ] **SRCH-17**: `FEED_SEARCH_MIN_CHARS`, `FEED_SEARCH_MAX_CHARS` and `foldedLength` are exported from `@rede-social/module-feed/contracts` and the web imports them instead of using literals *(D-931)*
 - [ ] **SRCH-18**: a new web against an API that predates `q` treats the resulting 400 as the hint state, and an API with `q` against an older web changes no payload the old web parses *(release rule)*
-- [ ] **SRCH-19**: the `feed` manifest declares `nav` with placement `topbar`, icon `search`, label "Buscar", href `/busca`, no badge and `order: 8`, so the bootstrap sort puts `feed` between `store` and `notifications` and the default phone top row is Lupa, Notificações, Suporte and the avatar (the Reels is a tab and the Loja a bottom-bar tab; where a tenant's phone menu draws them at the top the row reads Reels, Loja, Lupa, Notificações, Suporte) *(D-939, D-940)*
+- [x] **SRCH-19**: the `feed` manifest declares `nav` with placement `topbar`, icon `search`, label "Buscar", href `/busca`, no badge and `order: 8`, so the bootstrap sort puts `feed` between `store` and `notifications` and the default phone top row is Lupa, Notificações, Suporte and the avatar (the Reels is a tab and the Loja a bottom-bar tab; where a tenant's phone menu draws them at the top the row reads Reels, Loja, Lupa, Notificações, Suporte) *(D-939, D-940)*
 - [ ] **SRCH-20**: `ICONS` in `packages/core/ui/nav.ts` maps `search` to the lucide `Search` glyph (`iconFor('search')` is not the `LayoutGrid` fallback) *(D-939)*
 - [ ] **SRCH-21**: a top bar of three or four slots (the default, and the most the editor produces) keeps today's class strings byte for byte, and a bar of five or more, which only a phone menu saved before this phase that names two top items and not the lupa produces (six or more is unreachable), uses `px-2 min-[360px]:px-4` and `gap-0 min-[360px]:gap-1 min-[376px]:gap-2 min-[396px]:gap-3`, keeping every slot at 44 px and the home link at 48 px or more at 320, 360, 375, 390, 396 and 412 px, and the stale `TopBar` docblock about four slots is rewritten *(D-941, D-945)*
 - [ ] **SRCH-22**: the lupa is absent in the platform shell and when `feed` is off, is movable and hideable by the administrator's phone layout (a layout saved before this phase leaves it at its own default place at the top, after the named items), appears as "Buscar" in an area's menu, and every existing test that pinned the bootstrap order or the feed's lack of `nav` is updated *(D-940, D-929, D-939)*
@@ -1468,7 +1468,7 @@ Which phases cover which requirements. Updated during roadmap creation.
 | SRCH-16 | Phase 12.8 (plans 02, 13) | Pending |
 | SRCH-17 | Phase 12.8 (plans 01, 06) | Pending |
 | SRCH-18 | Phase 12.8 (plan 06) | Pending |
-| SRCH-19 | Phase 12.8 (plan 05) | Pending |
+| SRCH-19 | Phase 12.8 (plan 05) | Complete |
 | SRCH-20 | Phase 12.8 (plan 07) | Pending |
 | SRCH-21 | Phase 12.8 (plans 07, 11) | Pending |
 | SRCH-22 | Phase 12.8 (plans 05, 07, 12) | Pending |
