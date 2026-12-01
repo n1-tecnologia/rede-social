@@ -880,3 +880,321 @@ describe('12.8 gate matrix', () => {
     }
   });
 });
+
+describe('12.8 flags, paging and literals', () => {
+  describe('flags (D-929, SRCH-07)', () => {
+    const group: Group = { term: `flg${MARK}`, postIds: [] };
+    const fx = { org: '', aF: '', commOpen: '', commMember: '' };
+
+    beforeAll(async () => {
+      await buildWorld();
+      fx.org = (await publishAs(tokens.labAdmin, caption(group.term, 'organizacao'))).id;
+      fx.aF = (await publishAs(people.author.token, caption(group.term, 'da autora'))).id;
+      fx.commOpen = await communityPost(
+        people.other.userId,
+        world.openOrg,
+        caption(group.term, 'comunidade aberta'),
+      );
+      fx.commMember = await communityPost(
+        people.author.userId,
+        world.memberComm,
+        caption(group.term, 'comunidade da autora'),
+      );
+      group.postIds = Object.values(fx);
+    });
+
+    it('1. with feed off the route answers the module 404 MODULE_DISABLED and nothing else of the page', async () => {
+      const restore = await setLabModule('feed', false);
+      try {
+        for (const token of [people.stranger.token, tokens.labAdmin]) {
+          const res = await search(group.term, token);
+          expect(res.status).toBe(404);
+          const text = await res.text();
+          expect((JSON.parse(text) as Envelope).error.code).toBe('MODULE_DISABLED');
+          expect(text).not.toContain('items');
+          expect(text).not.toContain(PREFIX);
+        }
+      } finally {
+        await restore();
+      }
+      expect((await search(group.term, people.stranger.token)).status).toBe(200);
+    });
+
+    it('2. with social off no followers post is found, a member community post stays findable, and the organization posts are still searched', async () => {
+      const baseline = new Map<string, string[]>([
+        [people.follower.label, [fx.org, fx.aF, fx.commOpen, fx.commMember]],
+        [ADMIN().label, [fx.org, fx.aF, fx.commOpen, fx.commMember]],
+        [people.stranger.label, [fx.org, fx.commOpen, fx.commMember]],
+      ]);
+      const viewers = [asViewer(people.follower), ADMIN(), asViewer(people.stranger)];
+      for (const viewer of viewers) {
+        const found = await expectGateEquality(viewer, group);
+        expect(sorted(found), `${viewer.label} with social on`).toEqual(
+          sorted(baseline.get(viewer.label) ?? []),
+        );
+      }
+      const restore = await setLabModule('social', false);
+      try {
+        for (const viewer of viewers) {
+          const found = await expectGateEquality(viewer, group);
+          // The moderator included: with social off they find no followers post either, exactly as the post page.
+          expect(sorted(found), `${viewer.label} with social off`).toEqual(
+            sorted([fx.org, fx.commOpen, fx.commMember]),
+          );
+        }
+      } finally {
+        await restore();
+      }
+      const back = await expectGateEquality(asViewer(people.follower), group);
+      expect(back.has(fx.aF)).toBe(true);
+    });
+
+    it('3. with communities off no community post is found; the plain posts stay', async () => {
+      const restore = await setLabModule('communities', false);
+      try {
+        const communityPosts: Exception[] = [{ id: fx.commOpen }, { id: fx.commMember }];
+        const stranger = await expectGateEquality(asViewer(people.stranger), group, communityPosts);
+        expect(sorted(stranger)).toEqual([fx.org]);
+        const follower = await expectGateEquality(asViewer(people.follower), group, communityPosts);
+        expect(sorted(follower)).toEqual(sorted([fx.org, fx.aF]));
+        const moderator = await expectGateEquality(ADMIN(), group, communityPosts);
+        expect(sorted(moderator)).toEqual(sorted([fx.org, fx.aF]));
+      } finally {
+        await restore();
+      }
+      const back = await expectGateEquality(asViewer(people.stranger), group);
+      expect(back.has(fx.commOpen)).toBe(true);
+    });
+  });
+
+  describe('paging (D-931, D-932, SRCH-04)', () => {
+    const term = `pg${MARK}`;
+    const baseMs = Date.now();
+    const at = (hours: number): string => new Date(baseMs - hours * 3_600_000).toISOString();
+    /** ONE instant, to the microsecond, shared by two rows: the keyset must separate them by id. */
+    const tieStamp = at(5).replace('Z', '456Z');
+    let expectedOrder: string[] = [];
+    let hiddenAfterLast = '';
+
+    beforeAll(async () => {
+      await buildWorld();
+      const newer: string[] = [];
+      for (const hours of [1, 2, 3]) {
+        newer.push(
+          await plainPost(staff.adminUserId, caption(term, `novo ${hours}`), 'tenant', at(hours)),
+        );
+      }
+      const tie = [
+        await plainPost(staff.adminUserId, caption(term, 'empate a'), 'tenant', tieStamp),
+        await plainPost(staff.adminUserId, caption(term, 'empate b'), 'tenant', tieStamp),
+      ];
+      const older: string[] = [];
+      for (const hours of [6, 7, 8, 9]) {
+        older.push(
+          await plainPost(staff.adminUserId, caption(term, `velho ${hours}`), 'tenant', at(hours)),
+        );
+      }
+      // Newest first; the tied pair by id descending (the keyset's second key).
+      expectedOrder = [...newer, ...tie.sort().reverse(), ...older];
+      // A post of a member the blocker will block, OLDER than every visible match: it comes after the last visible one.
+      hiddenAfterLast = await communityPost(
+        people.blockee.userId,
+        world.openOrg,
+        caption(term, 'escondido, depois do ultimo'),
+        'community',
+        at(12),
+      );
+    });
+
+    const walkFor = async (
+      viewerToken: string,
+      limit: number,
+      wanted: string,
+    ): Promise<{ all: string[]; cursors: (string | null)[] }> => {
+      const all: string[] = [];
+      const cursors: (string | null)[] = [];
+      let cursor: string | null = null;
+      for (let guard = 0; guard < 30; guard += 1) {
+        const extra: string = `&limit=${limit}${cursor === null ? '' : `&cursor=${encodeURIComponent(cursor)}`}`;
+        const page: FeedPage = await pageOf(await search(wanted, viewerToken, extra), 'walk');
+        all.push(...ids(page.items));
+        cursors.push(page.nextCursor);
+        cursor = page.nextCursor;
+        if (cursor === null) return { all, cursors };
+      }
+      throw new Error('the walk did not end: the cursor never ran out');
+    };
+
+    it('1. a limit=2 walk over the ten matches the stranger may open returns each exactly once in the newest-first order, the equal-instant pair split across a page boundary, and the cursor null only on the last page', async () => {
+      // The stranger blocked nobody, so the post of `blockee` written after the last of the nine is the tenth match for them.
+      const strangerOrder = [...expectedOrder, hiddenAfterLast];
+      expect(strangerOrder).toHaveLength(10);
+      const { all, cursors } = await walkFor(people.stranger.token, 2, term);
+      expect(all).toEqual(strangerOrder);
+      expect(new Set(all).size).toBe(10);
+      expect(cursors.at(-1)).toBeNull();
+      for (const cursor of cursors.slice(0, -1)) expect(cursor).not.toBeNull();
+      expect(cursors).toHaveLength(5);
+      // The microsecond tie is real in the table, so the walk above did separate two rows of ONE instant.
+      const [ties] = await adminSql<{ n: number }[]>`
+        select count(*)::int as n from (
+          select created_at from public.feed_posts where caption like ${`${PREFIX}${term}%`}
+           group by created_at having count(*) = 2) t`;
+      expect(ties?.n).toBe(1);
+      // The same walk at limit 1 and 25 visits the same sequence.
+      expect((await walkFor(people.stranger.token, 1, term)).all).toEqual(strangerOrder);
+      expect((await walkFor(people.stranger.token, 25, term)).all).toEqual(strangerOrder);
+    });
+
+    it('2. T-12.8-03: a hidden match written AFTER the last visible one never yields a cursor', async () => {
+      const blockedBefore = await pageOf(
+        await search(term, people.blocker.token, '&limit=9'),
+        'blocker before the block',
+      );
+      // Control: before the block the tenth match is real, so a full page of nine HAS a cursor.
+      expect(blockedBefore.items).toHaveLength(9);
+      expect(blockedBefore.nextCursor).not.toBeNull();
+
+      const block = await request('/v1/blocks', people.blocker.token, {
+        method: 'POST',
+        body: JSON.stringify({ userId: people.blockee.userId }),
+      });
+      expect(block.status).toBeLessThan(300);
+      try {
+        const page = await pageOf(
+          await search(term, people.blocker.token, '&limit=9'),
+          'blocker after the block',
+        );
+        expect(ids(page.items)).toEqual(expectedOrder);
+        expect(page.items.map((item) => item.id)).not.toContain(hiddenAfterLast);
+        expect(page.nextCursor).toBeNull();
+        // A narrower walk ends on a null cursor as well, with the hidden match never surfacing.
+        const { all, cursors } = await walkFor(people.blocker.token, 2, term);
+        expect(all).toEqual(expectedOrder);
+        expect(cursors.at(-1)).toBeNull();
+      } finally {
+        const unblock = await request(`/v1/blocks/${people.blockee.userId}`, people.blocker.token, {
+          method: 'DELETE',
+        });
+        expect(unblock.status).toBeLessThan(300);
+      }
+    });
+
+    it('3. T-12.8-03: a page whose only matches are hidden from the viewer is byte for byte the page for a term nobody wrote', async () => {
+      const hiddenTerm = `hid${MARK}`;
+      const hidden = await communityPost(
+        people.blockee.userId,
+        world.openOrg,
+        caption(hiddenTerm, 'so do bloqueado'),
+      );
+      expect(ids(await foundBy(hiddenTerm, asViewer(people.blocker)))).toEqual([hidden]);
+      const block = await request('/v1/blocks', people.blocker.token, {
+        method: 'POST',
+        body: JSON.stringify({ userId: people.blockee.userId }),
+      });
+      expect(block.status).toBeLessThan(300);
+      try {
+        for (const extra of ['', '&limit=1']) {
+          const hiddenOnly = await search(hiddenTerm, people.blocker.token, extra);
+          const nobody = await search(`nobody${MARK}`, people.blocker.token, extra);
+          expect(hiddenOnly.status).toBe(200);
+          const text = await bodyText(hiddenOnly);
+          expect(text).toBe(await bodyText(nobody));
+          expect(JSON.parse(text)).toEqual({ items: [], nextCursor: null });
+        }
+      } finally {
+        await request(`/v1/blocks/${people.blockee.userId}`, people.blocker.token, {
+          method: 'DELETE',
+        });
+      }
+    });
+
+    it('4. T-12.8-12: a cursor read for one term and sent with another only continues the keyset: a 200, never a 5xx, never a post the viewer may not read', async () => {
+      const first = await pageOf(
+        await search(term, people.stranger.token, '&limit=2'),
+        'term A page 1',
+      );
+      expect(first.nextCursor).not.toBeNull();
+      const cursor = first.nextCursor ?? '';
+      const otherTerm = `pgb${MARK}`;
+      // One post NEWER than the cursor's position and three OLDER: only the older ones continue the keyset.
+      const newer = await plainPost(
+        staff.adminUserId,
+        caption(otherTerm, 'novo'),
+        'tenant',
+        at(0.01),
+      );
+      const older: string[] = [];
+      for (const hours of [30, 31, 32]) {
+        older.push(
+          await plainPost(
+            staff.adminUserId,
+            caption(otherTerm, `velho ${hours}`),
+            'tenant',
+            at(hours),
+          ),
+        );
+      }
+      // A follower-only post of somebody the stranger does not follow, older too: the cursor must not open it.
+      const refused = await plainPost(
+        people.other.userId,
+        caption(otherTerm, 'so de seguidores'),
+        'followers',
+        at(33),
+      );
+      const res = await search(
+        otherTerm,
+        people.stranger.token,
+        `&limit=25&cursor=${encodeURIComponent(cursor)}`,
+      );
+      expect(res.status).toBeLessThan(500);
+      const page = await pageOf(res, 'term B with the cursor of term A');
+      expect(sorted(ids(page.items))).toEqual(sorted(older));
+      expect(ids(page.items)).not.toContain(newer);
+      expect(ids(page.items)).not.toContain(refused);
+      for (const item of page.items) {
+        expect(await servedByPostPage(item.id, people.stranger.token), item.id).toBe(true);
+      }
+      // A garbled cursor degrades to the first page, never a 5xx (decodeCursor is total).
+      const garbled = await search(otherTerm, people.stranger.token, '&cursor=not-a-cursor');
+      expect(garbled.status).toBeLessThan(500);
+      await garbled.text();
+    });
+  });
+
+  describe('literals (D-930, SRCH-11, T-12.8-05)', () => {
+    it.each([
+      ['the percent sign', '%%%', 'cem %%% de certeza', ['cem por cento', 'abc def ghi']],
+      ['the underscore', '___', 'campo ___ em branco', ['abc def ghi', 'x_y z']],
+      ['the backslash', 'x\\y', 'caminho x\\y ok', ['xzy', 'x1y', 'x\\\\y']],
+    ])(
+      '%s: the term %j matches only the caption that holds those characters literally, never every post',
+      async (_label, term, literalText, decoyTexts) => {
+        await buildWorld();
+        const tag = `lit${MARK}${term.length}${term.charCodeAt(0)}`;
+        const literal = await plainPost(
+          staff.adminUserId,
+          `${PREFIX}${tag} ${literalText}`,
+          'tenant',
+        );
+        const decoys: string[] = [];
+        for (const text of decoyTexts) {
+          decoys.push(await plainPost(staff.adminUserId, `${PREFIX}${tag} ${text}`, 'tenant'));
+        }
+        const items = await foundBy(term, asViewer(people.stranger));
+        const found = new Set(ids(items));
+        expect(found.has(literal), 'the literal caption is found').toBe(true);
+        for (const decoy of decoys) {
+          expect(found.has(decoy), `decoy ${decoy} must not match`).toBe(false);
+        }
+        // Everything found carries the characters literally: a wildcard would have matched captions that do not.
+        for (const item of items) {
+          expect(item.caption.toLowerCase(), `${item.id} holds the term`).toContain(term);
+        }
+        // A wildcard term never returns more than the literal posts: far fewer than the posts of the tenant.
+        const all = await pageOf(await request('/v1/feed?limit=25', people.stranger.token), 'feed');
+        expect(items.length).toBeLessThanOrEqual(all.items.length);
+      },
+    );
+  });
+});
