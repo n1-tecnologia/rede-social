@@ -5,12 +5,12 @@ current_phase_name: Rede Social - Direct Messages, Member Blocking and Reports
 current_plan: 28
 status: human_needed
 stopped_at: Phase 12.7 EXECUTED 9/9, reviewed, verification human_needed 11/12, 9 UAT rows pending (owner's); not closed, nothing pushed
-last_updated: "2026-11-30T21:30:40.378Z"
+last_updated: "2026-12-01T16:27:09.133Z"
 last_activity: 2026-11-27
 last_activity_desc: Phase 12.6 closed by developer closure; pointer moved back to Phase 11 by hand
-state_head: e01b753324cb375814e6a6211b02e40fda35d495
+state_head: 3e95cdd1f3e455222411e12ff37497d1c831661a
 progress:
-  total_phases: 38
+  total_phases: 39
   completed_phases: 0
   total_plans: 559
   completed_plans: 531
@@ -1385,6 +1385,7 @@ None yet.
 - Phase 11.1 inserted after Phase 11: Permissões do comprador por produto numa comunidade (the Escopo por produto delivery of the cronograma artifact; inserted 2026-11-23 on Igor's word, STATE pointer stays on Phase 11)
 - Phase 12.6 inserted after Phase 12: Grade de publicações no perfil (3 por linha, estilo Instagram): first step of the profile-tab request of 2026-11-27
 - Phase 12.7 inserted after Phase 12: Fixar publicações no próprio perfil: o dono fixa e desafixa as próprias publicações na grade do /perfil e as fixadas aparecem no topo da grade (continuação da 12.6)
+- Phase 12.8 inserted after Phase 12.7: Busca de publicações pela lupa do header (legenda do post, página de busca, mesmas regras de leitura do feed); a 'busca da lupa' adiada pelas fases 12.6 e 12.7, decidida em 2026-12-01
 
 ## Deferred Items
 

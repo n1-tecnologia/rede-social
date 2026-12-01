@@ -58,6 +58,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 - [x] **Phase 12.5: Mensagem de voz no chat (INSERTED)** - Anyone in a chat records a voice message on the spot (up to 5 minutes) and sends it; the other side plays it in the conversation; works in the support chat now and in the direct and group chats of Phase 11; previews read "Mensagem de voz" (completed 2026-11-17)
 - [x] **Phase 12.6: Grade de publicações no perfil (INSERTED)** - A person's profile shows the posts they published as a three-per-row square grid, like the Instagram profile in the reference print, honouring the feed's visibility rules (completed 2026-11-27)
 - [ ] **Phase 12.7: Fixar publicações no próprio perfil (INSERTED)** - An author pins up to three of their own posts from the post page so that the publications grid of their profile lists them first (most recently pinned first), with a pin glyph on the tile, like the pinned posts of the Instagram profile Phase 12.6 took as its reference; pinning changes only the order of the profile grid
+- [ ] **Phase 12.8: Busca de publicações pela lupa do header (INSERTED)** - A member taps a magnifier in the header beside the notification bell, opens a search page and gets the posts whose legend contains the term (accent- and case-insensitive), in the feed's own card and under the feed's own read rules; the legend is the only searchable text because a post has no title or subtitle
 - [ ] **Phase 13: App nativo iOS e Android por tenant (white-label)** - Post-MVP, additive: each tenant gets its own native iOS and Android app (stage 1: a native shell around the web's own screens), fixed to the tenant's host, with every feature of the web app (member area and tenant admin), native push and links that open the app; the web, the PWA and the API stay as they are for a browser
 
 **MVP scope** (user decision 2026-09-25): the MVP is the pilot going live, closed by the go-live gate (D-344, 2026-10-01: Phase 8 runs the full gate, and the MVP is declared closed at 08.1's exit gate). It covers Phases 1-8 and their decimal insertions (01.1, 05.1, 05.2, 05.3). The "Rede social" module (Phases 9-11) is V2 scope promoted into this milestone; it is post-MVP, runs after Phase 8, and no MVP phase may depend on it.
@@ -2463,6 +2464,19 @@ Plans:
 - Precondition for every task of plans 06, 07 and 08 (D-33, D-365, D-417): `grep -q '^approved: true' .planning/sketches/028-phase-12.7-designed-screens/README.md` succeeds; if it does not, the executor stops and reports that the sketch gate is pending; the guard is the first clause of each task's verify command; the API plans 01 to 05 and the data layer 04 never wait for it
 - Nothing is pushed, deployed, applied to a hosted project or run against production by an agent; every `supabase` command carries `--local`
 
+### Phase 12.8: Busca de publicações pela lupa do header (INSERTED)
+
+**Goal:** A member taps a magnifier in the app header, beside the notification bell, opens a search page, types a term and gets the posts whose text contains it, in the same card the feed uses. The search is accent- and case-insensitive (`goncal` finds `Gonçalves`, `MUNOZ` finds `Muñoz`), the same way the member directory already searches names. A member only ever finds posts the feed already lets them read.
+**Scope**: Post-MVP, additive. Requested on 2026-12-01 from the owner's words ("uma lupa de busca ali junto com o header de notificações", "vai buscar nos títulos, subtítulos, basicamente nas partes textuais dos posts"). It is the "magnifier search" that Phases 12.6 and 12.7 left deferred as "its own phase, scope undecided"; the owner decided its scope on 2026-12-01. Decided 2026-12-01 (to be recorded as D-NN in `12.8-CONTEXT.md`): (1) a post has no title or subtitle (D-51: one post model, no `title`), so the searchable text is the post's legend (`feed_posts.caption`) ONLY; the link preview's title and description, the comments and the author's name were offered and left out; (2) the magnifier opens its own search page (field on top, post cards below, a back button), not a field inside the header; (3) the results obey the feed's read rules unchanged (audience `tenant`/`followers`/`community`, locked communities, `social` module off, unfinished video, blocked authors, tenant isolation), so search can never show a post the feed would hide. The magnifier is a registry `topbar` slot beside the bell. Still deferred and not part of this phase: profile tabs (reels grid), view counters, the banner, students opening only the owner's profile, Editar / Compartilhar / Contato.
+**Depends on:** Phase 12.7 (order only; the data it reads is the feed module's posts and read gates from Phases 4, 5, 9, 10 and 11, and `member_profiles_search` from Phase 3 is the accent-insensitive trigram pattern to reuse)
+**Requirements**: TBD (new `SRCH-*` group, added by Phase 12.8 planning)
+**UI hint**: yes - the magnifier slot in the header and the search page (field, results, empty and "nothing found" states) are new designed surfaces; run `/gsd-ui-phase 12.8` before planning.
+**Plans:** 0 plans
+
+Plans:
+
+- [ ] TBD (run /gsd-discuss-phase 12.8, then /gsd-ui-phase 12.8, then /gsd-plan-phase 12.8)
+
 ### Phase 13: App nativo iOS e Android por tenant (white-label)
 
 **Goal**: Each tenant gets its own native iOS and Android app (own store listing, name, icon and bundle id), built from one codebase and fixed to that tenant's host. Stage 1 (this phase) is a native shell that opens the tenant's existing web screens and adds the native layer around them. Members and the tenant's staff find in it every feature of the web app, against the same API, with native push. Stage 2 (screens rebuilt 100% natively) is a later phase.
@@ -2590,6 +2604,7 @@ Phases execute in numeric order: 1 -> 2 -> 3 -> 4 -> 5 -> 05.1 -> 05.2 -> 05.3 -
 | 12.5. Mensagem de voz no chat (INSERTED) | 18/18 | Complete    | 2026-11-17 |
 | 12.6. Grade de publicações no perfil (INSERTED) | 11/11 | Complete    | 2026-11-27 |
 | 12.7. Fixar publicações no próprio perfil (INSERTED) | 9/9 | In Progress|  |
+| 12.8. Busca de publicações pela lupa do header (INSERTED) | 0/0 | Not started |  |
 | 13. App nativo iOS e Android por tenant (white-label) | 13/32 | In Progress|  |
 
 ---
