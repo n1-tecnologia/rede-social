@@ -623,6 +623,89 @@ describe('phoneChrome and withPhoneLayout (2026-11-05: the phone menu the admini
   });
 });
 
+/**
+ * Phase 12.8 (UI-D-922, D-939, D-940): the lupa is one more registry slot (the feed's `search`,
+ * order 8, no badge). Where it sits and how the phone layout moves it are the slot rules every
+ * other slot follows; the kernel names neither the module nor the route.
+ */
+describe('the lupa slot (12.8-07): a registry slot with no special case', () => {
+  const lupaModules: NavModule[] = [
+    {
+      key: 'communities',
+      nav: { label: 'Comunidades', icon: 'users', href: '/comunidades', order: 20 },
+    },
+    {
+      key: 'store',
+      nav: { order: 5, placement: 'topbar', href: '/loja', icon: 'shopping-bag', label: 'Loja' },
+    },
+    {
+      key: 'feed',
+      nav: { order: 8, placement: 'topbar', href: '/busca', icon: 'search', label: 'Buscar' },
+    },
+    {
+      key: 'notifications',
+      nav: {
+        order: 10,
+        placement: 'topbar',
+        href: '/notificacoes',
+        icon: 'bell',
+        label: 'Notificações',
+        badge: 'unreadNotifications',
+      },
+    },
+    {
+      key: 'chat',
+      nav: {
+        order: 20,
+        placement: 'topbar',
+        href: '/chat',
+        icon: 'message-circle',
+        label: 'Suporte',
+        badge: 'unreadConversations',
+      },
+    },
+  ];
+  // The Loja is a bottom-bar tab on the phone (the shipped default).
+  const nav = withPhoneTabSlots(buildNav(lupaModules, labels), ['store']);
+  const keys = (items: { key: string }[]) => items.map((item) => item.key);
+
+  it('buildNav lists the slots in order: Loja, lupa, Notificações, Suporte; the lupa is no counter slot', () => {
+    expect(keys(nav.topbar)).toEqual(['store', 'feed', 'notifications', 'chat']);
+    const lupa = nav.topbar.find((slot) => slot.key === 'feed');
+    expect(lupa).toMatchObject({ icon: 'search', href: '/busca', label: 'Buscar' });
+    expect(lupa).not.toSatisfy(isFixedTopSlot);
+  });
+
+  it("with no layout the lupa sits at the top before Notificações; the Loja is the bar's", () => {
+    const chrome = phoneChrome(nav.tabs, nav.topbar);
+    expect(keys(chrome.top)).toEqual(['feed', 'notifications', 'chat']);
+    expect(keys(chrome.bar)).toContain('store');
+  });
+
+  it('a layout that moves the lupa to the bottom bar takes it out of the top', () => {
+    const chrome = phoneChrome(nav.tabs, nav.topbar, { bar: ['feed'], top: [], hidden: [] });
+    expect(keys(chrome.bar)).toContain('feed');
+    expect(keys(chrome.top)).not.toContain('feed');
+    expect(keys(chrome.top)).toEqual(['notifications', 'chat']);
+  });
+
+  it('a layout that hides the lupa leaves it in neither list (the desktop header still shows it)', () => {
+    const chrome = phoneChrome(nav.tabs, nav.topbar, { bar: [], top: [], hidden: ['feed'] });
+    expect(keys(chrome.bar)).not.toContain('feed');
+    expect(keys(chrome.top)).not.toContain('feed');
+    expect(keys(nav.topbar)).toContain('feed');
+  });
+
+  it('a layout saved before the phase (it names no feed key) keeps the lupa at the top after the named items, and every other item in its place', () => {
+    const saved = { bar: ['home'], top: ['communities', 'store'], hidden: [] };
+    const chrome = phoneChrome(nav.tabs, nav.topbar, saved);
+    // Two named top items, then the unnamed lupa appended, then the counters: phoneChrome is unchanged.
+    expect(keys(chrome.top)).toEqual(['communities', 'store', 'feed', 'notifications', 'chat']);
+    expect(keys(chrome.bar)).not.toContain('feed');
+    expect(keys(chrome.bar)).toEqual(['home', 'profile']);
+  });
+});
+
 describe('iconFor (serialisable icon names → lucide components)', () => {
   it('maps the known names and falls back to a neutral glyph without throwing', () => {
     expect(iconFor('bell')).toBe(Bell);

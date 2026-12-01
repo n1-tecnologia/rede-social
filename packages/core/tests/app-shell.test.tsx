@@ -1049,3 +1049,124 @@ describe('the TopBar by the number of slots it draws (12.8-07, UI-D-923)', () =>
     });
   });
 });
+
+/**
+ * Phase 12.8 (UI-D-922, D-939, D-940): the lupa is a registry slot, so the shell draws its active
+ * state, its desktop shortcut and its page title with no code of its own.
+ */
+describe('the lupa as a slot of the shell (12.8-07)', () => {
+  const lupaNav = withPhoneTabSlots(
+    buildNav(
+      [
+        {
+          key: 'store',
+          nav: {
+            label: 'Loja',
+            icon: 'shopping-bag',
+            href: '/loja',
+            order: 5,
+            placement: 'topbar',
+          },
+        },
+        {
+          key: 'feed',
+          nav: { label: 'Buscar', icon: 'search', href: '/busca', order: 8, placement: 'topbar' },
+        },
+        {
+          key: 'notifications',
+          nav: {
+            label: 'Notificações',
+            icon: 'bell',
+            href: '/notificacoes',
+            order: 10,
+            placement: 'topbar',
+            badge: 'unreadNotifications',
+          },
+        },
+      ],
+      labels,
+    ),
+    ['store'],
+  );
+  const phoneLupa = (container: HTMLElement) =>
+    container.querySelector('[data-shell-topbar] a[data-slot="feed"]') as HTMLElement;
+  const desktopHeader = (container: HTMLElement) =>
+    container.querySelector('header[data-shell-header]') as HTMLElement;
+
+  it('on /busca (and under it) the phone lupa is the current page, in the brand colour', () => {
+    for (const pathname of ['/busca', '/busca/outra']) {
+      route.pathname = pathname;
+      const { container } = render(shell({ nav: lupaNav }));
+      expect(phoneLupa(container)).toHaveAttribute('aria-current', 'page');
+      expect(phoneLupa(container)).toHaveClass('text-brand');
+      cleanup();
+    }
+  });
+
+  it('elsewhere the lupa is not current; the query string is not part of the pathname the shell reads', () => {
+    route.pathname = '/inicio';
+    const { container } = render(shell({ nav: lupaNav }));
+    expect(phoneLupa(container)).not.toHaveAttribute('aria-current');
+    expect(phoneLupa(container)).not.toHaveClass('text-brand');
+    expect(phoneLupa(container).getAttribute('href')).toBe('/busca');
+  });
+
+  it('on the desktop the lupa is a shortcut right before Notificações: a 44px round link with no title and no tooltip, no row in the rail', () => {
+    route.pathname = '/busca';
+    const { container } = render(shell({ nav: lupaNav }));
+    const shortcuts = desktopHeader(container).querySelector(
+      '[data-shell-shortcuts]',
+    ) as HTMLElement;
+    const links = [...shortcuts.querySelectorAll('a[data-slot]')];
+    expect(links.map((a) => a.getAttribute('data-slot'))).toEqual([
+      'store',
+      'feed',
+      'notifications',
+    ]);
+    const lupa = within(shortcuts).getByRole('link', { name: 'Buscar' });
+    expect(links.indexOf(lupa)).toBe(links.length - 2);
+    expect(lupa).toHaveClass('h-11', 'w-11', 'rounded-full');
+    expect(lupa).toHaveAttribute('aria-current', 'page');
+    expect(lupa).not.toHaveAttribute('title');
+    expect(lupa.querySelector('[role="tooltip"], [data-tooltip]')).toBeNull();
+    const rail = container.querySelector('[data-shell-nav="rail"]') as HTMLElement;
+    expect(within(rail).queryByRole('link', { name: 'Buscar' })).toBeNull();
+  });
+
+  it("the desktop header's page title on /busca reads the slot's label", () => {
+    route.pathname = '/busca';
+    const { container } = render(shell({ nav: lupaNav }));
+    expect(desktopHeader(container).querySelector('[data-shell-header-title]')?.textContent).toBe(
+      'Buscar',
+    );
+  });
+
+  it("moved to the BottomNav by the layout the lupa is that bar's item (current on /busca) and leaves the top; hidden it is on no phone bar while the desktop keeps it", () => {
+    route.pathname = '/busca';
+    const moved = render(
+      shell({ nav: withPhoneLayout(lupaNav, { bar: ['feed'], top: [], hidden: [] }) }),
+    );
+    const bottom = moved.container.querySelector('[data-shell-nav="bottom"]') as HTMLElement;
+    const item = within(bottom).getByRole('link', { name: 'Buscar' });
+    expect(item).toHaveAttribute('aria-current', 'page');
+    expect(item.querySelector('svg')).toHaveClass('lucide-search');
+    expect(phoneLupa(moved.container)).toBeNull();
+    cleanup();
+
+    const hidden = render(
+      shell({ nav: withPhoneLayout(lupaNav, { bar: [], top: [], hidden: ['feed'] }) }),
+    );
+    const bar = hidden.container.querySelector('[data-shell-nav="bottom"]') as HTMLElement;
+    expect(within(bar).queryByRole('link', { name: 'Buscar' })).toBeNull();
+    expect(phoneLupa(hidden.container)).toBeNull();
+    expect(
+      within(desktopHeader(hidden.container)).getByRole('link', { name: 'Buscar' }),
+    ).toBeTruthy();
+  });
+
+  it('absent: with no feed slot the bar and the shortcuts hold no lupa', () => {
+    const { container } = render(shell({ nav: buildNav([], labels) }));
+    expect(container.querySelector('a[data-slot="feed"]')).toBeNull();
+    expect(container.querySelector('a[href="/busca"]')).toBeNull();
+  });
+});

@@ -535,3 +535,40 @@ describe("the page's name in the desktop header (2026-10-26)", () => {
     expect(header.querySelector('[data-shell-header-title]')?.textContent).toBe(title);
   });
 });
+
+/**
+ * Phase 12.8 (UI-D-922, D-940): the lupa is one more registry slot, so inside an area the menu lists
+ * it as a shortcut row named by the slot ("Buscar") before Notificações, with its own glyph and no
+ * code of the menu's own.
+ */
+describe('the lupa inside an area (12.8-07)', () => {
+  const lupaNav = withAreas(
+    buildNav(
+      [
+        modules[0] as NavModule,
+        {
+          key: 'feed',
+          nav: { label: 'Buscar', icon: 'search', href: '/busca', order: 8, placement: 'topbar' },
+        },
+        modules[1] as NavModule,
+      ],
+      labels,
+    ),
+    nav.areas ?? [],
+  );
+
+  it('lists the Buscar shortcut before Notificações, linking /busca with the lupa glyph', () => {
+    route.pathname = '/eventos';
+    render(shell(0, lupaNav));
+    fireEvent.click(menuButton());
+    const panel = topbar().querySelector('[data-area-menu-panel]') as HTMLElement;
+    const shortcuts = within(panel)
+      .getAllByRole('link')
+      .map((link) => link.getAttribute('aria-label') ?? link.textContent?.trim());
+    expect(shortcuts.slice(4)).toEqual(['Buscar', 'Notificações', 'Meu perfil']);
+    const row = within(panel).getByRole('link', { name: 'Buscar' });
+    expect(row).toHaveAttribute('href', '/busca');
+    // The lupa's glyph (lucide `Search`), not the neutral fallback of an unknown icon name.
+    expect(row.querySelector('svg')).toHaveClass('lucide-search');
+  });
+});
