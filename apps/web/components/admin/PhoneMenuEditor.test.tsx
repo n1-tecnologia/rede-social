@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { validatePhoneMenu } from '@rede-social/contracts/branding';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -295,5 +296,146 @@ describe('PhoneMenuEditor with a menu saved before the lupa (UIC-39, UIC-45)', (
     setup({ items: ITEMS_LUPA, defaults: DEFAULTS_LUPA, initial: LEGACY });
     expect(document.querySelector('[data-menu-unnamed]')).toBeNull();
     expect(placeButton('feed', 'hidden').getAttribute('aria-pressed')).toBe('true');
+  });
+});
+
+const NOTE = 'Aparece no topo até você escolher um lugar.';
+const topList = () => screen.getByTestId('menu-top');
+
+describe('PhoneMenuEditor, the lupa row and its preview chip (UIC-38 to UIC-46)', () => {
+  it('the unnamed row shows the note, no place pressed, and the preview draws a non-draggable chip after the named ones and before the counters', () => {
+    legacy();
+    expect(within(rowOf('feed')).getByText(NOTE).className).toContain('text-[11px]');
+    expect(within(rowOf('feed')).queryAllByRole('button', { pressed: true })).toHaveLength(0);
+    const chip = document.querySelector('[data-menu-unnamed="feed"]') as HTMLElement;
+    expect(chip.tagName).toBe('SPAN');
+    expect(chip.hasAttribute('data-menu-item')).toBe(false);
+    expect(topList().contains(chip)).toBe(false);
+    expect(chip.title).toBe(`Buscar, ${NOTE}`);
+    expect(within(chip).getByText(`Buscar, ${NOTE}`).className).toContain('sr-only');
+    const named = topList().querySelectorAll('[data-menu-item]');
+    expect(named).toHaveLength(2);
+    const last = named[named.length - 1] as HTMLElement;
+    expect(last.compareDocumentPosition(chip) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const counter = screen.getByText(`Notificações, ${lookup('admin.menu', 'fixed')}`);
+    expect(chip.compareDocumentPosition(counter) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('pressing Barra names the unnamed lupa: it joins the bar and the top counter does not move', async () => {
+    const { onSave } = legacy();
+    place('feed', 'bar');
+    expect(placeButton('feed', 'bar').getAttribute('aria-pressed')).toBe('true');
+    expect(within(rowOf('feed')).queryByText(NOTE)).toBeNull();
+    expect(document.querySelector('[data-menu-unnamed]')).toBeNull();
+    expect(topCounter()).toBe('Topo do app · 2 de 2 itens extras');
+    expect(saveButton().disabled).toBe(false);
+    await act(async () => fireEvent.click(saveButton()));
+    expect(onSave).toHaveBeenCalledWith({
+      bar: ['home', 'profile', 'store', 'feed'],
+      top: ['communities', 'events'],
+      hidden: [],
+    });
+  });
+
+  it('pressing Oculto on the lupa alone enables Save and saves it in hidden, nothing else changed', async () => {
+    const { onSave } = legacy();
+    expect(saveButton().disabled).toBe(true);
+    place('feed', 'hidden');
+    expect(saveButton().disabled).toBe(false);
+    await act(async () => fireEvent.click(saveButton()));
+    expect(onSave).toHaveBeenCalledWith({ ...LEGACY, hidden: ['feed'] });
+    expect(screen.queryByRole('alert')).toBeNull();
+    // What was saved is the baseline: nothing left to save.
+    expect(saveButton().disabled).toBe(true);
+  });
+
+  it('Topo is refused for the lupa while two named items sit at the top, and taken once one leaves', () => {
+    legacy();
+    expect(placeButton('feed', 'top').disabled).toBe(true);
+    place('events', 'hidden');
+    expect(placeButton('feed', 'top').disabled).toBe(false);
+    place('feed', 'top');
+    expect(topCounter()).toBe('Topo do app · 2 de 2 itens extras');
+    expect(within(rowOf('feed')).queryByText(NOTE)).toBeNull();
+    expect(document.querySelector('[data-menu-unnamed]')).toBeNull();
+    expect(topList().querySelector('[data-menu-item="feed"]')).not.toBeNull();
+  });
+
+  it('"Restaurar o padrão" fills the draft with the defaults, empties the unnamed set and then clears the saved menu', async () => {
+    const { onSave, onClear } = legacy();
+    fireEvent.click(screen.getByTestId('menu-restore'));
+    expect(topCounter()).toBe('Topo do app · 1 de 2 itens extras');
+    expect(placeButton('feed', 'top').getAttribute('aria-pressed')).toBe('true');
+    expect(document.querySelector('[data-menu-unnamed]')).toBeNull();
+    await act(async () => fireEvent.click(saveButton()));
+    expect(onClear).toHaveBeenCalledTimes(1);
+    expect(onSave).not.toHaveBeenCalled();
+  });
+
+  it("a legacy draft equal in effect to the shell's menu has nothing to restore and nothing to save", () => {
+    legacy({ initial: { bar: DEFAULTS_LUPA.bar, top: [] } });
+    expect((screen.getByTestId('menu-restore') as HTMLButtonElement).disabled).toBe(true);
+    expect(saveButton().disabled).toBe(true);
+  });
+
+  it('with no saved menu the lupa opens at Topo, first in the draggable top list, and can be hidden', async () => {
+    const { onSave } = setup({
+      items: ITEMS_LUPA,
+      defaults: DEFAULTS_LUPA,
+      initial: DEFAULTS_LUPA,
+    });
+    expect(placeButton('feed', 'top').getAttribute('aria-pressed')).toBe('true');
+    expect(topCounter()).toBe('Topo do app · 1 de 2 itens extras');
+    const first = topList().querySelector('[data-menu-item]') as HTMLElement;
+    expect(first.getAttribute('data-menu-item')).toBe('feed');
+    expect(document.body.textContent).not.toContain(NOTE);
+    expect(saveButton().disabled).toBe(true);
+    place('feed', 'hidden');
+    await act(async () => fireEvent.click(saveButton()));
+    expect(onSave).toHaveBeenCalledWith({
+      bar: DEFAULTS_LUPA.bar,
+      top: [],
+      hidden: ['store', 'feed'],
+    });
+  });
+
+  it('a saved menu that names the lupa in hidden opens at Oculto with no note', () => {
+    setup({
+      items: ITEMS_LUPA,
+      defaults: DEFAULTS_LUPA,
+      initial: { bar: ['home', 'profile', 'store'], top: ['communities'] },
+      unnamed: [],
+    });
+    expect(placeButton('feed', 'hidden').getAttribute('aria-pressed')).toBe('true');
+    expect(document.body.textContent).not.toContain(NOTE);
+  });
+
+  it('no sequence of presses from the legacy state shows more than two named top items or lets an enabled Save fail the contract', async () => {
+    const { onSave } = legacy();
+    const keys = ITEMS_LUPA.map((item) => item.key);
+    let saves = 0;
+    for (let round = 0; round < 2; round += 1) {
+      for (const key of keys) {
+        for (const where of ['top', 'bar', 'hidden', 'top'] as const) {
+          const button = placeButton(key, where);
+          if (button.disabled) continue;
+          fireEvent.click(button);
+          expect(topList().querySelectorAll('[data-menu-item]').length).toBeLessThanOrEqual(2);
+          if (!saveButton().disabled) {
+            await act(async () => fireEvent.click(saveButton()));
+            expect(screen.queryByRole('alert')).toBeNull();
+            if (onSave.mock.calls.length > saves) {
+              saves = onSave.mock.calls.length;
+              expect(validatePhoneMenu(onSave.mock.calls[saves - 1]?.[0] as never)).toBeNull();
+            }
+          }
+        }
+      }
+    }
+    expect(saves).toBeGreaterThan(0);
+  });
+
+  it('the catalog sentence is exact', () => {
+    expect(lookup('admin.menu', 'unnamedNote')).toBe(NOTE);
   });
 });
