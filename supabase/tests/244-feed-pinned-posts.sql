@@ -335,6 +335,13 @@ select set_config('tests.pin_off',
 select set_config('tests.pin_own',
   pg_temp.pin_sql('24400000-0000-4000-8000-000000000004', '24400000-0000-4000-8000-000000000004', true, true), true);
 
+-- the plans below assert that each branch CAN be served by its index in order, not which path one machine's cost model
+-- happens to prefer (the same fragility cost 243 its first CI run: the runner costed the ordered scan above a bitmap scan
+-- plus a sort, 2026-12-01). With sorting switched off the only sort-free path is the index, so a Sort in the plan still
+-- means the index cannot deliver the order; whether the planner picks it unaided at production volume is the hosted proof
+-- (P18 of the 12.7 ledger). Rolls back with the file.
+set local enable_sort = off;
+
 -- the member lane: M2 (who follows M1, `social` on) reads M1's grid with RLS on; plans in TEXT format inside DO blocks, and
 -- the lane's own row counts per branch as the positive controls
 select tests.as_tenant('24400000-0000-4000-8000-000000000001', '24400000-0000-4000-8000-000000000005');

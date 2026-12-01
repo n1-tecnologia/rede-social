@@ -367,6 +367,14 @@ select set_config('tests.grid_off',
 select set_config('tests.grid_own',
   pg_temp.grid_sql('24300000-0000-4000-8000-000000000003', '24300000-0000-4000-8000-000000000003', true, true, false), true);
 
+-- the plans below assert that the statement CAN be served by the created_at index in order, not which path one machine's
+-- cost model happens to prefer: on the CI runner, with the same statistics, the ordered scan costed more than a bitmap scan
+-- plus a sort and the planner took the bitmap (2026-12-01), while the same file passed on a developer database. With
+-- sorting switched off the only sort-free path is the index, so a `Sort Key: p.created_at` in the plan still means the
+-- index cannot deliver the order. Whether the planner picks it on its own at production volume is the hosted proof (P18 of
+-- the 12.7 ledger). Rolls back with the file.
+set local enable_sort = off;
+
 -- the member lane: `other` reads the author's grid (RLS on, the restrictive policies in the plan); the plans are captured
 -- in TEXT format inside DO blocks and the lane's own row counts are read as positive controls
 select tests.as_tenant('24300000-0000-4000-8000-000000000001', '24300000-0000-4000-8000-000000000004');
