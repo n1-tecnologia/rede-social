@@ -607,8 +607,8 @@ Added by Phase 12.7 planning (2026-11-30). An author pins up to three of their o
 
 Added by Phase 12.8 planning (2026-12-01). A member taps a magnifier in the app header, right before the notification bell, lands on `/busca` and reads the posts whose legend contains the typed term, newest first, each in the feed's own card with the found term highlighted: an optional `q` on the existing `GET /v1/feed` read (one list route, one ordering, one cursor), one predicate fragment composed of the fragments the post page already uses so the search never returns a post the post page would refuse that viewer, a case- and accent-insensitive literal substring match over `feed_posts.caption` only with no index and no migration, a `feed` topbar slot with a dense header ladder, the `/busca` page with the term in the URL, a 300 ms debounce and the hint, loading, empty and error states, the highlight over escaped text, the lupa as an ordinary item of the "Menu do app" editor, and the web-before-API release with the owner's ledger. Decisions D-926..D-945, UI-D-921..UI-D-936. The ids SRCH-01..SRCH-34 are the ones the Phase 12.8 research proposed; SRCH-14, 15, 16, 29, 32 and 33 were reworded and SRCH-34 added at planning for the owner's answers of 2026-12-01 (no index and no migration, D-930 as amended; the typographic quotes in the web fold, D-942; the term in platform request logs as an accepted residual, D-943). At the plan revision of 2026-12-01, after sketch 029 and the owner's D-944 and D-945, SRCH-19, 21, 22 and 30 were corrected (the default phone top row is three slots, five arise only from a menu saved before the phase, a URL cut at the limit is a link to the cut address as the feed delivers it, the mark's ink inside a link is neutral) and SRCH-35 added (the lupa in the editor).
 
-- [ ] **SRCH-01**: `GET /v1/feed` accepts an optional `q` query key on the existing `.strict()` schema and answers the unchanged `feedPageSchema` (no new response key), items newest first on the feed's own `(created_at, id)` keyset with the feed's opaque cursor *(D-932)*
-- [ ] **SRCH-02**: a `q` combined with `communityId`, `media`, `scope` or `authorId` answers 400 `VALIDATION_FAILED` with the issue message `search_conflict` and reads no feed table *(D-932)*
+- [x] **SRCH-01**: `GET /v1/feed` accepts an optional `q` query key on the existing `.strict()` schema and answers the unchanged `feedPageSchema` (no new response key), items newest first on the feed's own `(created_at, id)` keyset with the feed's opaque cursor *(D-932)*
+- [x] **SRCH-02**: a `q` combined with `communityId`, `media`, `scope` or `authorId` answers 400 `VALIDATION_FAILED` with the issue message `search_conflict` and reads no feed table *(D-932)*
 - [ ] **SRCH-03**: a page of results is read in exactly one statement against the feed tables (`FEED_LIST_STATEMENT_BUDGET = 1`, floor above zero) on the feed's own projection, so each result carries the fields, like, comment and moderation state of a feed post and never a `pinned` key *(D-932)*
 - [ ] **SRCH-04**: the list never carries a result total, a "hidden results" marker, a match position or a score, and `nextCursor` is non-null exactly when another visible match exists *(D-927, D-932)*
 - [ ] **SRCH-05**: for every viewer kind (stranger, follower, author, administrator or moderator, support user, buyer and non-buyer of a locked community, blocked pair, `social` off, `communities` off) every post the search returns is served to the same viewer by `GET /v1/feed/posts/{postId}`, and every matching post the search omits is refused by it, except another person's unfinished video, the free sample of a locked community and, while `communities` is off, community posts *(D-927)*
@@ -618,7 +618,7 @@ Added by Phase 12.8 planning (2026-12-01). A member taps a magnifier in the app 
 - [ ] **SRCH-09**: a tenant's search never returns another tenant's post, proven in pgTAP and in the API isolation sweep with a positive control in the same block *(tenant isolation exit gate, D-927)*
 - [ ] **SRCH-10**: a term matches when it occurs anywhere in `caption` ignoring case and accents with the one fold `app.imm_unaccent(lower(...))` applied to both sides in SQL, so `goncal` finds `Gonçalves` and `MUNOZ` finds `Muñoz` *(D-926, D-930)*
 - [ ] **SRCH-11**: `%`, `_` and `\` in a term are literal (`likeEscape` and `escape '\'`), a term of `%` matches only a caption containing a percent sign, and a post with an empty caption never matches *(D-926, D-930)*
-- [ ] **SRCH-12**: the API trims and collapses whitespace in `q`, refuses a term whose NFD-stripped length is under `FEED_SEARCH_MIN_CHARS = 3` (including an empty `q` and a term made only of combining marks) with `q_too_short`, and a term over `FEED_SEARCH_MAX_CHARS = 80` with `q_too_long`, both as 400, before any statement runs *(D-931)*
+- [x] **SRCH-12**: the API trims and collapses whitespace in `q`, refuses a term whose NFD-stripped length is under `FEED_SEARCH_MIN_CHARS = 3` (including an empty `q` and a term made only of combining marks) with `q_too_short`, and a term over `FEED_SEARCH_MAX_CHARS = 80` with `q_too_long`, both as 400, before any statement runs *(D-931)*
 - [ ] **SRCH-13**: the Postgres fold of the pinned divergence list and of the Portuguese letter set is asserted in pgTAP so a database whose collation or `unaccent` rules differ fails the run *(D-930)*
 - [ ] **SRCH-14**: the statement plans through the existing tenant-prefixed `feed_posts` index with no sequential scan of `feed_posts` on a volume fixture in a member lane, in the default, keyset, `communities`-off and moderator shapes, with `enable_sort = off`; nothing asserts a trigram index, because there is none *(D-930 as amended, D-932)*
 - [ ] **SRCH-15**: the phase adds no index, column, function or migration (D-930 as amended on 2026-12-01, owner's option A): no `supabase/migrations/*` file is created or edited by it, and the plans' `files_modified` lists none *(D-930)*
@@ -1450,8 +1450,8 @@ Which phases cover which requirements. Updated during roadmap creation.
 | PIN-24 | Phase 12.7 (plan 09) | Pending |
 | PIN-25 | Phase 12.7 (plans 02, 05, 09) | Complete |
 | PIN-26 | Phase 12.7 (plans 08, 09) | Pending |
-| SRCH-01 | Phase 12.8 (plan 01) | Pending |
-| SRCH-02 | Phase 12.8 (plan 01) | Pending |
+| SRCH-01 | Phase 12.8 (plan 01) | Complete |
+| SRCH-02 | Phase 12.8 (plan 01) | Complete |
 | SRCH-03 | Phase 12.8 (plans 01, 04) | Pending |
 | SRCH-04 | Phase 12.8 (plans 01, 03) | Pending |
 | SRCH-05 | Phase 12.8 (plan 03) | Pending |
@@ -1461,7 +1461,7 @@ Which phases cover which requirements. Updated during roadmap creation.
 | SRCH-09 | Phase 12.8 (plans 02, 04) | Pending |
 | SRCH-10 | Phase 12.8 (plans 01, 02) | Pending |
 | SRCH-11 | Phase 12.8 (plans 01, 02, 03) | Pending |
-| SRCH-12 | Phase 12.8 (plan 01) | Pending |
+| SRCH-12 | Phase 12.8 (plan 01) | Complete |
 | SRCH-13 | Phase 12.8 (plan 02) | Pending |
 | SRCH-14 | Phase 12.8 (plans 02, 04) | Pending |
 | SRCH-15 | Phase 12.8 (plans 01, 13) | Pending |

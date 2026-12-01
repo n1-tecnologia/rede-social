@@ -1,19 +1,19 @@
 ---
 gsd_state_version: "1.0"
-current_phase: 11
-current_phase_name: Rede Social - Direct Messages, Member Blocking and Reports
-current_plan: 28
-status: human_needed
-stopped_at: Phase 12.7 EXECUTED 9/9, reviewed, verification human_needed 11/12, 9 UAT rows pending (owner's); not closed, nothing pushed
-last_updated: "2026-12-01T16:27:09.133Z"
-last_activity: 2026-11-27
-last_activity_desc: Phase 12.6 closed by developer closure; pointer moved back to Phase 11 by hand
-state_head: 3e95cdd1f3e455222411e12ff37497d1c831661a
+current_phase: "12.8"
+current_phase_name: Busca de publicações pela lupa do header
+current_plan: 2
+status: executing
+stopped_at: Completed 12.8-01-PLAN.md
+last_updated: "2026-12-01T21:19:23.681Z"
+last_activity: 2026-12-01
+last_activity_desc: Phase 12.8 execution started
+state_head: 6c4a91a1e6c96615b5f94d43fdc4f280ee48ad75
 progress:
   total_phases: 39
   completed_phases: 0
-  total_plans: 559
-  completed_plans: 531
+  total_plans: 572
+  completed_plans: 532
   percent: 0
 ---
 
@@ -24,16 +24,16 @@ progress:
 See: .planning/PROJECT.md (updated 2026-10-19)
 
 **Core value:** A tenant's members open one branded app and feel it is their organization's community: the tenant's identity everywhere, the tenant's content in the feed, and zero leakage between tenants.
-**Current focus:** Phase 11 — Rede Social - Direct Messages, Member Blocking and Reports (open, waiting for the owner's closure word)
+**Current focus:** Phase 12.8 — Busca de publicações pela lupa do header
 
 ## Current Position
 
-Phase: 11 — Rede Social - Direct Messages, Member Blocking and Reports (28/28 executed, verified human_needed, not closed)
-Current Plan: 28
-Total Plans in Phase: 28
-Plan: 28 of 28
-Status: Waiting for the owner's closure word on Phase 11. Phase 12.6 is CLOSED (developer closure on his word, 2026-11-27; ledger P1..P34, the release and the provisional sketch 027 approval are his; WR-01 of its review is fixed by quick 261127-ufk, b5575e31); Phase 11.1 is CLOSED too
-Last activity: 2026-11-27 - Completed quick task 261127-ufk: Phase 12.6 WR-01 (a failed count read no longer hides the social block)
+Phase: 12.8 (Busca de publicações pela lupa do header) — EXECUTING
+Current Plan: 2
+Total Plans in Phase: 13
+Plan: 2 of 13
+Status: Ready to execute
+Last activity: 2026-12-01 — Phase 12.8 execution started
 
 Progress: [███████████████████░] 160/162 plans ([░░░░░░░░░░] 0%)
 
@@ -430,6 +430,7 @@ Progress: [███████████████████░] 160/162
 | Phase 12.7 P07 | 35min | 3 tasks | 19 files |
 | Phase 12.7 P08 | 40min | 2 tasks | 2 files |
 | Phase 12.7 P09 | 10min | 3 tasks | 4 files |
+| Phase 12.8 P01 | 6 min | 3 tasks | 6 files |
 
 ## Accumulated Context
 
@@ -1248,6 +1249,7 @@ Recent decisions affecting current work:
 - [Phase 11.1]: 11.1-15: the Reels rail is not drawn at all when like, comment and share are all withheld; each control is optional on ReelRail
 - [Phase 11.1]: 11.1-18: release order is migrations, then API and worker together, then web (inverse of Phase 11), because every new response key is optional and emitted only at non-default values — the previous web never meets a new key while links hold the defaults; the new API is safe against the previous web
 - [Phase 11.1]: 11.1-19: WR-01 fixed at the source: postCardBase nulls shareUrl when postActionsView(post).share is false; no render-site gate, no packages/ or server change (D-888, D-889)
+- [Phase 12.8]: 12.8-01: the author's own unfinished video stays findable by its author; every other viewer finds a video post only once it is ready (A4) — Same rule as the post page and the author's grid (D-907, REELS-03)
 
 ### Pending Todos
 
@@ -1397,6 +1399,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-30T21:30:39.460Z
-Stopped at: Phase 12.7 EXECUTED 9/9, reviewed, verification human_needed 11/12, 9 UAT rows pending (owner's); not closed, nothing pushed
-Resume file: .planning/phases/12.7-fixar-publicacoes-no-proprio-perfil/12.7-UI-SPEC.md
+Last session: 2026-12-01T21:19:23.304Z
+Stopped at: Completed 12.8-01-PLAN.md
+Resume file: None
