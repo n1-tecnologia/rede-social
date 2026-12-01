@@ -14586,3 +14586,154 @@ describe('phase 12.7 sweep (12.7-02)', () => {
     }
   });
 });
+
+describe('phase 12.8 sweep (12.8-04)', () => {
+  it('phase 12.8 sweep: post search — a rede-lab member searching a term that exists only in rede-demo posts gets the 200 empty envelope of a term nobody wrote, and the demo member the same the other way round, a rede-demo session on the rede-lab host is refused with TENANT_HOST_MISMATCH beside the same session’s 200 on its own host, and two searches for ONE term fired at once by a demo and a lab session return disjoint id sets, each only its own tenant’s, each negative beside its positive control (12.8-04, SRCH-09, T-12.8-01)', async () => {
+    const tag = RUN.toString(36);
+    const demoOnly = `acao${tag}demo`;
+    const labOnly = `acao${tag}lab`;
+    const shared = `acao${tag}comum`;
+    const nobody = `nunca${tag}escrito`;
+    const prefix = `Varredura da busca ${tag} `;
+    // The captions are accented and mixed-case; the searches are not, so the fold is in every read below.
+    const caption = (term: string, side: string) =>
+      `${prefix}${term.replace('acao', 'Ação')} ${side}`;
+    try {
+      const demoAuthor = await userIdOf('admin@rede-demo.local');
+      const labAuthor = await userIdOf('admin@rede-lab.local');
+      const rows = await adminSql<{ id: string; tenant_id: string; caption: string }[]>`
+        insert into public.feed_posts (tenant_id, author_user_id, caption, visibility)
+        values
+          (${tenantIds.demo}::uuid, ${demoAuthor}::uuid, ${caption(demoOnly, 'so da rede demo')}, 'tenant'),
+          (${tenantIds.lab}::uuid, ${labAuthor}::uuid, ${caption(labOnly, 'so da rede lab')}, 'tenant'),
+          (${tenantIds.demo}::uuid, ${demoAuthor}::uuid, ${caption(shared, 'da rede demo')}, 'tenant'),
+          (${tenantIds.lab}::uuid, ${labAuthor}::uuid, ${caption(shared, 'da rede lab')}, 'tenant')
+        returning id::text as id, tenant_id::text as tenant_id, caption`;
+      const idOf = (tenant: 'demo' | 'lab', term: string): string => {
+        const row = rows.find(
+          (r) =>
+            r.tenant_id === tenantIds[tenant] && r.caption.includes(term.replace('acao', 'Ação')),
+        );
+        expect(row, `${tenant} post for ${term}`).toBeDefined();
+        return row?.id ?? '';
+      };
+      const demoOnlyId = idOf('demo', demoOnly);
+      const labOnlyId = idOf('lab', labOnly);
+      const demoSharedId = idOf('demo', shared);
+      const labSharedId = idOf('lab', shared);
+      expect(
+        new Set([demoOnlyId, labOnlyId, demoSharedId, labSharedId]).size,
+        'four distinct fixture posts',
+      ).toBe(4);
+
+      const searchPath = (term: string) => `/v1/feed?q=${encodeURIComponent(term.toUpperCase())}`;
+      type Page = { items: { id: string; caption: string }[]; nextCursor: string | null };
+      const read = async (term: string, token: string, host: string, label: string) => {
+        const res = await send('GET', searchPath(term), token, host);
+        const text = await res.text();
+        expect(res.status, `${label}: ${text}`).toBe(200);
+        return { text, page: JSON.parse(text) as Page };
+      };
+
+      // The envelope a term nobody wrote gets, per tenant: the shape every refusal-by-absence must be identical to.
+      const noMatchLab = await read(nobody, tokens.labMember, HOSTS.lab, 'no-match, lab member');
+      const noMatchDemo = await read(
+        nobody,
+        tokens.demoMember,
+        HOSTS.demo,
+        'no-match, demo member',
+      );
+      expect(noMatchLab.page).toEqual({ items: [], nextCursor: null });
+      expect(Object.keys(noMatchLab.page).sort()).toEqual(['items', 'nextCursor']);
+      expect(noMatchDemo.text).toBe(noMatchLab.text);
+
+      // Negative: the lab member searches the term only demo wrote, and the demo member the one only lab wrote.
+      const labSeesDemo = await read(
+        demoOnly,
+        tokens.labMember,
+        HOSTS.lab,
+        'lab member, demo-only term',
+      );
+      expect(labSeesDemo.text, 'the lab page for a demo-only term is the no-match page').toBe(
+        noMatchLab.text,
+      );
+      const demoSeesLab = await read(
+        labOnly,
+        tokens.demoMember,
+        HOSTS.demo,
+        'demo member, lab-only term',
+      );
+      expect(demoSeesLab.text, 'the demo page for a lab-only term is the no-match page').toBe(
+        noMatchDemo.text,
+      );
+      // The refused page leaks neither id nor caption.
+      for (const text of [labSeesDemo.text, demoSeesLab.text]) {
+        expect(text).not.toContain(demoOnlyId);
+        expect(text).not.toContain(labOnlyId);
+        expect(text).not.toContain(prefix);
+      }
+      // The demo admin (a moderator in its own tenant) gets no privilege across the lane either.
+      const adminSeesLab = await read(
+        labOnly,
+        tokens.demoAdmin,
+        HOSTS.demo,
+        'demo admin, lab-only term',
+      );
+      expect(adminSeesLab.text).toBe(noMatchDemo.text);
+
+      // Positive controls, same block: each member finds the term their own tenant wrote, so the empty pages above are
+      // the tenant boundary and not a search that finds nothing.
+      const demoOwn = await read(
+        demoOnly,
+        tokens.demoMember,
+        HOSTS.demo,
+        'demo member, demo-only term',
+      );
+      expect(demoOwn.page.items.map((item) => item.id)).toEqual([demoOnlyId]);
+      const labOwn = await read(labOnly, tokens.labMember, HOSTS.lab, 'lab member, lab-only term');
+      expect(labOwn.page.items.map((item) => item.id)).toEqual([labOnlyId]);
+
+      // A demo session presented on the lab host is refused before any read, beside the same session's 200 at home.
+      await expectHostRefused(
+        await send('GET', searchPath(demoOnly), tokens.demoMember, HOSTS.lab),
+        'demo session on the lab host, search',
+      );
+      await expectHostRefused(
+        await send('GET', searchPath(labOnly), tokens.labMember, HOSTS.demo),
+        'lab session on the demo host, search',
+      );
+      expect((await send('GET', searchPath(demoOnly), tokens.demoMember, HOSTS.demo)).status).toBe(
+        200,
+      );
+      expect((await send('GET', searchPath(labOnly), tokens.labMember, HOSTS.lab)).status).toBe(
+        200,
+      );
+      // An anonymous call is refused.
+      const anonymous = await request(searchPath(demoOnly), undefined, {
+        [TENANT_HOST_HEADER]: HOSTS.demo,
+      });
+      expect(anonymous.status).toBe(401);
+
+      // EDGE-SRCH-09: one term, two tenants, at the same instant. Each answer holds only its own tenant's post.
+      for (let round = 0; round < 3; round++) {
+        const [demoRun, labRun] = await Promise.all([
+          read(shared, tokens.demoMember, HOSTS.demo, `parallel demo ${round}`),
+          read(shared, tokens.labMember, HOSTS.lab, `parallel lab ${round}`),
+        ]);
+        const demoIds = demoRun.page.items.map((item) => item.id);
+        const labIds = labRun.page.items.map((item) => item.id);
+        // Not vacuous: each side found its own post of the shared term.
+        expect(demoIds, `demo ids, round ${round}`).toEqual([demoSharedId]);
+        expect(labIds, `lab ids, round ${round}`).toEqual([labSharedId]);
+        expect(
+          demoIds.filter((id) => labIds.includes(id)),
+          `disjoint, round ${round}`,
+        ).toEqual([]);
+        expect(demoRun.text).not.toContain(labSharedId);
+        expect(labRun.text).not.toContain(demoSharedId);
+      }
+    } finally {
+      await adminSql`delete from public.feed_posts where caption like ${`${prefix}%`}`;
+    }
+  });
+});
