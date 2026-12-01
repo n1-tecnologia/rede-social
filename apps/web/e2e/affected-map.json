@@ -70,7 +70,7 @@
   "groups": [
     {
       "id": "feed-web",
-      "why": "The feed surfaces: the home feed, the post detail and the composer routes, and the components and helpers that render posts; the feed, comment, composer, media and share specs drive them, comunidades and moderation render and act on the same posts, the CSP walk opens a post, reels.spec opens Reels over the home feed from a video (2026-10-09), and profile.spec reads the author's Instagram line on a card (2026-10-09), and social.spec drives Explorar, the chip row and the member feed on /inicio?aba=explorar (2026-10-19). safety.spec.ts reports a comment from its menu on the post page (2026-11-20). profile-grid.spec.ts drives the publications grid on /perfil and /membros/[id] (2026-11-27). pinned-posts.spec.ts drives the pin row on the post page and the pinned tile on the profile (2026-11-30).",
+      "why": "The feed surfaces: the home feed, the post detail and the composer routes, and the components and helpers that render posts; the feed, comment, composer, media and share specs drive them, comunidades and moderation render and act on the same posts, the CSP walk opens a post, reels.spec opens Reels over the home feed from a video (2026-10-09), and profile.spec reads the author's Instagram line on a card (2026-10-09), and social.spec drives Explorar, the chip row and the member feed on /inicio?aba=explorar (2026-10-19). safety.spec.ts reports a comment from its menu on the post page (2026-11-20). profile-grid.spec.ts drives the publications grid on /perfil and /membros/[id] (2026-11-27). pinned-posts.spec.ts drives the pin row on the post page and the pinned tile on the profile (2026-11-30). search.spec.ts drives the lupa in the top bar and the /busca page and its term helper on a phone (2026-12-01).",
       "globs": [
         "apps/web/components/feed/**",
         "apps/web/lib/feed*",
@@ -79,7 +79,9 @@
         "apps/web/components/profile/ProfileGrid*",
         "apps/web/lib/profile-grid-view*",
         "apps/web/components/social/{ProfileGridLock,OwnPostsCount}*",
-        "apps/web/components/profile/pin-return*"
+        "apps/web/components/profile/pin-return*",
+        "apps/web/app/(app)/busca/**",
+        "apps/web/lib/search-term*"
       ],
       "specs": [
         "feed.spec.ts",
@@ -100,7 +102,8 @@
         "safety.spec.ts",
         "buyer-permissions-member.spec.ts",
         "profile-grid.spec.ts",
-        "pinned-posts.spec.ts"
+        "pinned-posts.spec.ts",
+        "search.spec.ts"
       ]
     },
     {
