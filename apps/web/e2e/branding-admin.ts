@@ -1,3 +1,4 @@
+import type { PhoneMenu } from '@rede-social/contracts/branding';
 import postgres from 'postgres';
 
 /**
@@ -90,4 +91,47 @@ export async function setTenantLook(
         where slug = ${slug}
         returning id`;
   if (rows.length === 0) throw new Error(`tenant ${slug} not found`);
+}
+
+/**
+ * Writes the phone menu straight into `tenants.branding.phoneMenu` (12.8-11), or removes it with
+ * `null`, and answers what was stored BEFORE the call (`null` when the key was absent), so a case
+ * restores exactly what it found. The five-slot top bar of Phase 12.8 exists only after a menu saved
+ * before the phase (two top items and no lupa), and the app reads the stored menu on the next load,
+ * so the spec saves that shape the way an older save left it. The value must pass the contract's
+ * `validatePhoneMenu` (the bar holds two to six keys, the top at most two, `home` stays in the bar).
+ *
+ * LOCAL STACK ONLY (the default URL is the local database; a hosted project is never written).
+ * It writes the ONE jsonb key `phoneMenu` of the tenant's `branding` and nothing else.
+ *
+ * **Recovery after a killed run** (SIGKILL skips a spec's `finally` and `afterAll`, and the legacy
+ * menu would stay saved on the demo tenant): call `setTenantPhoneMenu('rede-demo', null)`, or run on
+ * the local database `update public.tenants set branding = branding - 'phoneMenu' where slug =
+ * 'rede-demo'`. As a safeguard, a write whose menu equals the one already stored is read as the
+ * leftover of such a run: it answers `null`, so the leftover is never "restored" as the previous
+ * value.
+ */
+export async function setTenantPhoneMenu(
+  slug: string,
+  menu: PhoneMenu | null,
+): Promise<PhoneMenu | null> {
+  const rows = await sql()<{ branding: Record<string, unknown> | null }[]>`
+    select branding from public.tenants where slug = ${slug}`;
+  const row = rows[0];
+  if (!row) throw new Error(`tenant ${slug} not found`);
+  const stored = (row.branding?.phoneMenu as PhoneMenu | undefined) ?? null;
+  const leftover =
+    menu !== null && stored !== null && JSON.stringify(stored) === JSON.stringify(menu);
+
+  if (menu) {
+    await sql()`
+      update public.tenants
+      set branding = jsonb_set(coalesce(branding, '{}'::jsonb), '{phoneMenu}', ${JSON.stringify(menu)}::jsonb)
+      where slug = ${slug}`;
+  } else {
+    await sql()`
+      update public.tenants set branding = coalesce(branding, '{}'::jsonb) - 'phoneMenu'
+      where slug = ${slug}`;
+  }
+  return leftover ? null : stored;
 }

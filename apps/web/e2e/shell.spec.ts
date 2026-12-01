@@ -6,14 +6,17 @@ import {
   type Page,
   test,
 } from '@playwright/test';
+import { type PhoneMenu, validatePhoneMenu } from '@rede-social/contracts/branding';
 import appMessages from '../messages/pt-BR/app.json' with { type: 'json' };
 import chatMessages from '../messages/pt-BR/chat.json' with { type: 'json' };
 import coursesMessages from '../messages/pt-BR/courses.json' with { type: 'json' };
 import coursesMemberMessages from '../messages/pt-BR/courses.member.json' with { type: 'json' };
 import eventsMessages from '../messages/pt-BR/events.json' with { type: 'json' };
+import feedMessages from '../messages/pt-BR/feed.json' with { type: 'json' };
 import notificationMessages from '../messages/pt-BR/notifications.json' with { type: 'json' };
 import reelsMessages from '../messages/pt-BR/reels.json' with { type: 'json' };
 import storeMessages from '../messages/pt-BR/store.json' with { type: 'json' };
+import { closeBrandingAdmin, setTenantPhoneMenu } from './branding-admin';
 import { hosts, isRemote, login, SEED_PASSWORD, users } from './fixtures';
 import { untilHydrated } from './hydration';
 import {
@@ -32,6 +35,8 @@ import {
   storeScreenList,
 } from './store-area';
 
+/** 12.8-11 (D-939): the lupa's label, the feed module's top bar slot, from the catalog. */
+const LUPA = feedMessages.feed.nav;
 /** The bell's label comes from the catalog (07-01), never a literal. */
 const BELL = notificationMessages.notifications.nav;
 /** The back control of `/configuracoes` (2026-10-09: "Voltar", the previous screen). */
@@ -163,7 +168,26 @@ async function navLinkNames(nav: Locator): Promise<string[]> {
     );
 }
 
+/**
+ * 12.8-11: the demo tenant's phone menu as the five-slot case found it, kept at module level so the
+ * case's `finally` AND `afterAll` can both put it back. `null` previous = the key was absent.
+ * If a run is killed before either runs: `setTenantPhoneMenu('rede-demo', null)` (branding-admin.ts).
+ */
+let phoneMenuRestore: { slug: string; previous: PhoneMenu | null } | null = null;
+
+async function restorePhoneMenu(): Promise<void> {
+  const pending = phoneMenuRestore;
+  if (!pending) return;
+  phoneMenuRestore = null;
+  await setTenantPhoneMenu(pending.slug, pending.previous);
+}
+
 test.describe('UI-03 / MOD-04 — the registry-driven branded shell', () => {
+  test.afterAll(async () => {
+    await restorePhoneMenu();
+    await closeBrandingAdmin();
+  });
+
   test('rede-demo: logo, brand, Início · Perfil (2026-10-23: Perfil on the rail only, the TopBar avatar on the phone), the feed home slot, one tree visible', async ({
     page,
   }, testInfo) => {
@@ -298,17 +322,19 @@ test.describe('UI-03 / MOD-04 — the registry-driven branded shell', () => {
     ).toHaveCount(0);
   });
 
-  test("08.5-11 (UI-D-423, COURSE-16): on rede-demo the member's Membros tab goes to /area-membros and holds it and /cursos (2026-10-22: on the desktop rail the screen's own row is the current one), and the slots read Loja, Notificações, Suporte (2026-10-23: Reels is a tab again)", async ({
+  test("08.5-11 (UI-D-423, COURSE-16): on rede-demo the member's Membros tab goes to /area-membros and holds it and /cursos (2026-10-22: on the desktop rail the screen's own row is the current one), and the slots read Buscar (the lupa, 12.8-11), Notificações, Suporte (2026-10-23: Reels is a tab again; the Loja is a bottom-bar tab on the phone since 2026-10-28)", async ({
     page,
   }, testInfo) => {
     const mobile = testInfo.project.name === 'mobile-chromium';
     await login(page, users.demoMember, SEED_PASSWORD, hosts.demo);
 
-    // The slot row, in order: the TopBar's right group on the phone (EP-04: store 5, notifications
-    // 10, chat 20). 2026-10-23: Reels keeps its tab beside Cursos, so it is no longer a slot. On
-    // desktop (the grouped rail) the Loja is the LAST row of Principal, the rail's navigation, and
-    // the other two are the desktop header's shortcuts (the Atalhos at the rail's foot until
-    // 2026-10-26); the rail comes first in the DOM, so DOM order reads the same three.
+    // The slot row, in order: the TopBar's right group on the phone (feed 8, the lupa of 12.8-11;
+    // notifications 10, chat 20). 2026-10-23: Reels keeps its tab beside Cursos, so it is no longer a
+    // slot; 2026-10-28: the Loja (store 5) is the BottomNav's last tab on the phone (`MAIN_SLOTS`,
+    // `withPhoneTabSlots`), so the default phone bar is THREE slots. On desktop (the grouped rail) the
+    // Loja is the LAST row of Principal, the rail's navigation, and the other three are the desktop
+    // header's shortcuts, the lupa immediately before Notificações (12.8-11); the rail comes first in
+    // the DOM, so DOM order reads the Loja first.
     // The rail's tab rows carry `data-slot` too, so on desktop only the store's row of the nav.
     const slotRow = page.locator(
       mobile
@@ -317,12 +343,18 @@ test.describe('UI-03 / MOD-04 — the registry-driven branded shell', () => {
     );
     expect(
       await slotRow.evaluateAll((links) => links.map((a) => a.getAttribute('data-slot'))),
-    ).toEqual(['store', 'notifications', 'chat']);
+    ).toEqual(
+      mobile ? ['feed', 'notifications', 'chat'] : ['store', 'feed', 'notifications', 'chat'],
+    );
     // Named by the catalogs (a count suffix after a comma is the slot's state, not its name).
     const names = await slotRow.evaluateAll((links) =>
       links.map((a) => (a.getAttribute('aria-label') ?? '').split(',')[0]),
     );
-    expect(names).toEqual([storeMessages.store.nav, BELL, chatMessages.chat.nav]);
+    expect(names).toEqual(
+      mobile
+        ? [LUPA, BELL, chatMessages.chat.nav]
+        : [storeMessages.store.nav, LUPA, BELL, chatMessages.chat.nav],
+    );
     if (!mobile) {
       await expect(page.locator('[data-shell-nav="rail"] a[data-slot]').last()).toHaveAttribute(
         'data-slot',
@@ -516,7 +548,7 @@ test.describe('UI-03 / MOD-04 — the registry-driven branded shell', () => {
         const shortcuts = bar.locator('[data-area-menu-panel] ul:not([data-area-menu-screens]) a');
         expect(
           await shortcuts.evaluateAll((links) => links.map((a) => a.getAttribute('href'))),
-        ).toEqual(['/notificacoes', '/suporte', '/perfil']);
+        ).toEqual(['/busca', '/notificacoes', '/suporte', '/perfil']);
         await closeStoreMenu(page);
       } else {
         // Under Principal, the screens right after the Loja row; the row gives its highlight up to
@@ -526,13 +558,13 @@ test.describe('UI-03 / MOD-04 — the registry-driven branded shell', () => {
         await expect(page.locator(screensUnderRow)).toHaveCount(1);
         await expect(storeRow).not.toHaveAttribute('aria-current', 'page');
         // Nothing extra among the desktop header's shortcuts (2026-10-26, the rail's Atalhos
-        // before): Notificações and Suporte, and no list of screens.
+        // before): the lupa (12.8-11), Notificações and Suporte, and no list of screens.
         const shortcuts = page.locator('header[data-shell-header] [data-shell-shortcuts]');
         expect(
           await shortcuts
             .locator('a')
             .evaluateAll((links) => links.map((a) => a.getAttribute('data-slot'))),
-        ).toEqual(['notifications', 'chat']);
+        ).toEqual(['feed', 'notifications', 'chat']);
         await expect(shortcuts.locator('[data-rail-area]')).toHaveCount(0);
       }
       expect(await storeScreenLabels(page)).toEqual(storeMenuLabels({ manager }));
@@ -580,14 +612,14 @@ test.describe('UI-03 / MOD-04 — the registry-driven branded shell', () => {
     await page.locator('main.app-scroll').evaluate((el) => el.scrollTo(0, 0));
     await expect(header).not.toHaveAttribute('data-scrolled');
 
-    // The shortcuts the rail used to hold at its foot, then the account button; the rail keeps
-    // no shortcut and no account.
+    // The shortcuts the rail used to hold at its foot (12.8-11: the lupa now leads them, immediately
+    // before Notificações), then the account button; the rail keeps no shortcut and no account.
     const shortcuts = header.locator('[data-shell-shortcuts]');
     expect(
       await shortcuts
         .locator('a[data-slot]')
         .evaluateAll((links) => links.map((a) => a.getAttribute('data-slot'))),
-    ).toEqual(['notifications', 'chat']);
+    ).toEqual(['feed', 'notifications', 'chat']);
     await expect(
       page.locator('aside [data-shell-shortcuts], aside [data-shell-account]'),
     ).toHaveCount(0);
@@ -620,7 +652,7 @@ test.describe('UI-03 / MOD-04 — the registry-driven branded shell', () => {
     await expect(title).toHaveText(EVENTS_AREA.screens.photos);
   });
 
-  test("UI E01/overflow backstop (UI-D-423): at 320px the TopBar holds Loja, Notificações, Suporte and the avatar (2026-10-23: no Reels slot, the avatar is Perfil's door) with gap-1, every slot and the home link at least 44px", async ({
+  test("UI E01/overflow backstop (UI-D-423): at 320px the TopBar holds Buscar (the lupa, 12.8-11), Notificações, Suporte and the avatar (2026-10-23: no Reels slot, the avatar is Perfil's door; 2026-10-28: the Loja is a bottom-bar tab) with gap-1, every slot and the home link at least 44px", async ({
     page,
   }, testInfo) => {
     test.skip(testInfo.project.name !== 'mobile-chromium', 'the 320px backstop is a phone check');
@@ -636,7 +668,7 @@ test.describe('UI-03 / MOD-04 — the registry-driven branded shell', () => {
     const slots = group.locator('a[data-slot]');
     expect(
       await slots.evaluateAll((links) => links.map((a) => a.getAttribute('data-slot'))),
-    ).toEqual(['store', 'notifications', 'chat']);
+    ).toEqual(['feed', 'notifications', 'chat']);
     const boxes = await slots.evaluateAll((links) =>
       links.map((a) => {
         const r = a.getBoundingClientRect();
@@ -671,6 +703,89 @@ test.describe('UI-03 / MOD-04 — the registry-driven branded shell', () => {
       body: await bar.screenshot(),
       contentType: 'image/png',
     });
+  });
+
+  test('UIC-28 (UI-D-923, 12.8-11): a "Menu do app" saved before the lupa (two top items, no lupa) draws FIVE slots, the lupa appended after them, every slot at least 44px and the home link at least 48px at 320, 360, 375, 390, 396 and 412px', async ({
+    page,
+  }, testInfo) => {
+    test.skip(testInfo.project.name !== 'mobile-chromium', 'the five-slot bar is a phone check');
+    test.skip(isRemote, 'local stack only (writes the demo tenant on the local database)');
+
+    // The shape an older save leaves: two non-home, non-profile keys at the top, the rest of the
+    // known tabs in the bar, nothing hidden. It must be valid, or the app would ignore it.
+    const legacy: PhoneMenu = {
+      bar: ['home', 'communities', 'courses', 'profile'],
+      top: ['reels', 'events'],
+      hidden: [],
+    };
+    expect(validatePhoneMenu(legacy)).toBeNull();
+
+    // The one write of the e2e of this phase: a jsonb key of the demo tenant's branding on the LOCAL
+    // stack, put back in the `finally` below and, if that never ran, in `afterAll`.
+    phoneMenuRestore = {
+      slug: 'rede-demo',
+      previous: await setTenantPhoneMenu('rede-demo', legacy),
+    };
+    try {
+      await login(page, users.demoMember, SEED_PASSWORD, hosts.demo);
+
+      // The dense ladder (`px-2 min-[360px]:px-4`, `gap-0 min-[360px]:gap-1 min-[376px]:gap-2
+      // min-[396px]:gap-3`): the right group's gap at each width, from the rendered style.
+      const gapAt: Record<number, string> = {
+        320: '0px',
+        360: '4px',
+        375: '4px',
+        390: '8px',
+        396: '12px',
+        412: '12px',
+      };
+      for (const [width, gap] of Object.entries(gapAt)) {
+        const viewport = Number(width);
+        await page.setViewportSize({ width: viewport, height: 800 });
+        await page.goto(`${hosts.demo}/inicio`);
+
+        const bar = page.locator('header[data-shell-topbar]');
+        await expect(bar).toBeVisible();
+        const group = bar.locator('[data-shell-slots]');
+        const slots = group.locator('a[data-slot]');
+        // Five slots: the two the menu names, the lupa appended after them, Notificações, Suporte.
+        // If the bar does not follow the write (a cache holds the old brand), this is where it shows.
+        expect(
+          await slots.evaluateAll((links) => links.map((a) => a.getAttribute('data-slot'))),
+          `the slots at ${viewport}px (a bar still of three slots means a cache holds the old brand)`,
+        ).toEqual([...legacy.top, 'feed', 'notifications', 'chat']);
+        expect(
+          await group.evaluate((el) => getComputedStyle(el).columnGap),
+          `gap at ${viewport}px`,
+        ).toBe(gap);
+
+        const boxes = await slots.evaluateAll((links) =>
+          links.map((a) => {
+            const r = a.getBoundingClientRect();
+            return { left: r.left, right: r.right, width: r.width, height: r.height };
+          }),
+        );
+        for (const box of boxes) {
+          expect(box.width, `a slot at ${viewport}px`).toBeGreaterThanOrEqual(44);
+          expect(box.height, `a slot at ${viewport}px`).toBeGreaterThanOrEqual(44);
+          expect(box.left).toBeGreaterThanOrEqual(0);
+          expect(box.right).toBeLessThanOrEqual(viewport + 0.5);
+        }
+        const avatar = await bar.getByRole('link', { name: 'Meu perfil' }).boundingBox();
+        if (!avatar) throw new Error('the avatar link has no box');
+        expect(avatar.x + avatar.width).toBeLessThanOrEqual(viewport + 0.5);
+        const home = await bar.locator('[data-shell-brand]').boundingBox();
+        if (!home) throw new Error('the home link has no box');
+        expect(home.width, `the home link at ${viewport}px`).toBeGreaterThanOrEqual(48);
+        expect(home.x + home.width).toBeLessThanOrEqual((boxes[0]?.left ?? 0) + 0.5);
+        expect(
+          await page.evaluate(() => document.documentElement.scrollWidth),
+          `the page never scrolls sideways at ${viewport}px`,
+        ).toBeLessThanOrEqual(viewport);
+      }
+    } finally {
+      await restorePhoneMenu();
+    }
   });
 
   test('D-41: dark theme from /configuracoes survives a JS-disabled reload (no flash) and a JS reload', async ({
