@@ -2,7 +2,7 @@
 sketch: 029-phase-12.8-designed-screens
 name: phase-12.8-designed-screens
 phase: "12.8"
-question: "As telas novas da busca de publicações pela lupa do header — a lupa na barra do celular e no cabeçalho do desktop (a 320, 359, 360, 375, 376, 390, 395, 396, 412 e 430px, com a aritmética medida no navegador, a escada densa só com cinco ou mais slots, o contador do sino ao lado, o menu da área, a lupa movida ou oculta pelo administrador e o cabeçalho do desktop em repouso, ativo e com foco), a página /busca (a dica com campo vazio e com 1 ou 2 caracteres, o esqueleto enquanto lê, os resultados a 390 e 320px em claro e escuro e na coluna de 680px, o fim da lista, a linha de nova tentativa, o nada encontrado com um termo de 80 caracteres, o erro da primeira leitura, a volta do post com o termo na URL e o campo com o teclado aberto), o destaque do termo na legenda (uma e várias ocorrências, a janela depois do corte de 100 caracteres, dentro de um link, com quebras de linha, com acento e maiúsculas, a legenda expandida, sob as cinco marcas e quando a web não acha), as notas de leitor de tela, ordem de foco, Enter no celular e quem vê a lupa, e os doze padrões A-UI-1 a A-UI-12 a confirmar — leem como a linguagem do protótipo em claro e escuro, sob qualquer marca, em 320 e 390px? 45 quadros em seis grupos, com três demonstrações interativas; aprovação pendente (só o Igor escreve a linha `approved`)."
+question: "As telas novas da busca de publicações pela lupa do header — a lupa na barra do celular e no cabeçalho do desktop (a 320, 359, 360, 375, 376, 390, 395, 396, 412 e 430px, com a aritmética medida no navegador, a escada densa só com cinco ou mais slots, o contador do sino ao lado, o menu da área, a lupa movida ou oculta pelo administrador e o cabeçalho do desktop em repouso, ativo e com foco), a página /busca (a dica com campo vazio e com 1 ou 2 caracteres, o esqueleto enquanto lê, os resultados a 390 e 320px em claro e escuro e na coluna de 680px, o fim da lista, a linha de nova tentativa, o nada encontrado com um termo de 80 caracteres, o erro da primeira leitura, a volta do post com o termo na URL e o campo com o teclado aberto), o destaque do termo na legenda (uma e várias ocorrências, a janela depois do corte de 100 caracteres, dentro de um link, com quebras de linha, com acento e maiúsculas, a legenda expandida, sob as cinco marcas e quando a web não acha), as notas de leitor de tela, ordem de foco, Enter no celular e quem vê a lupa, e os doze padrões A-UI-1 a A-UI-12 a confirmar — leem como a linguagem do protótipo em claro e escuro, sob qualquer marca, em 320 e 390px? 45 quadros em seis grupos, com três demonstrações interativas; aprovação provisória do Igor em 2026-12-01 (a linha `approved` foi gravada pelo Claude por instrução dele; ver o registro no fim do arquivo)."
 screens:
   - barra-390-cinco-slots-com-lupa
   - barra-320-escada-densa
@@ -49,8 +49,11 @@ screens:
   - alternativa-a-ui-10-cartao-abre-expandido
   - alternativa-a-ui-12-tom-da-marca-ou-sublinhado
   - defaults-a-confirmar-fase-12-8
-status: pending
-approved: false
+status: approved
+approved: true
+approved_by: Igor (recorded by Claude on Igor's instruction)
+approved_at: 2026-12-01
+approval_kind: provisional
 changes_requested: []
 winner: null
 tags: [phase-12.8, design-review, D-33, D-365, D-417, UI-04, search, topbar, highlight, feed]
@@ -72,7 +75,7 @@ página de resultados nem destaque**, então essas superfícies são **[designed
 - G5 · Quem vê a lupa (1 quadro)
 - G6 · Alternativas e defaults para você decidir (7 alternativas e o quadro dos defaults: 8)
 
-**A aprovação está pendente.** Este arquivo diz `status: pending` e `approved: false`; só o Igor (ou o orquestrador, por palavra explícita dele) muda a linha `approved`. O que você aprova, ao final, é:
+**Aprovado pelo Igor em 2026-12-01 (aprovação provisória, gravada pelo Claude por instrução dele).** Este arquivo diz `status: approved` e `approved: true`; ver o fim do arquivo para o que essa aprovação cobre e o que ela deixa em aberto. O que se aprovava, ao final, era:
 
 1. os **doze padrões A-UI-1 a A-UI-12** do UI-SPEC, com o que está desenhado, a alternativa e o custo de trocar (o bloco logo abaixo e o quadro `defaults-a-confirmar-fase-12-8`, onde dá para marcar e copiar o
    resumo); e
@@ -197,4 +200,14 @@ e nenhuma busca no banco (a coluna “o banco acha?” do quadro `destaque-sem-m
 quadro da barra e da tabela foram **medidos no Chrome 158** (só no Chrome: nem no Safari nem no Firefox), em barras com as mesmas classes do UI-SPEC expressas como regras de contêiner (`@container`) em vez de
 `min-[360px]` da janela, o que reproduz o aparelho de largura igual à do quadro. As demonstrações foram exercitadas por um roteiro de cliques no Chrome sem cabeça (digitar “gon” e depois “goncal” com o servidor lento, Enter, o
 limpar, o termo curto, o nada encontrado, a falha, os dois campos da demonstração 2, as sete larguras da demonstração 3 e os radios dos defaults), não por uma pessoa. Nenhum leitor de tela e nenhum movimento reduzido ligado
-no sistema foram exercitados (o CSS respeita `prefers-reduced-motion`). A aprovação continua **pendente**: nada neste arquivo a escreve.
+no sistema foram exercitados (o CSS respeita `prefers-reduced-motion`). 
+
+## Registro da aprovação
+
+A linha `approved: true` foi gravada pelo Claude em 2026-12-01 por instrução do Igor, que escreveu "aprovadod, pode atualizar o arquivo ai" depois de o sketch ser entregue. É uma aprovação **provisória**, como a do sketch 028, e isto é o que ela **não** diz:
+
+- O Igor não respondeu uma a uma as doze linhas de `defaults-a-confirmar-fase-12-8`; vale como "manter os doze padrões A-UI-1 a A-UI-12 como estão desenhados" (os dois estreitamentos D-935 e D-936 já tinham sido aprovados por ele em 2026-12-01, no UI-SPEC e no CONTEXT).
+- Ele não respondeu as duas perguntas dos achados 4 e 5 (uma URL cortada nos 100 caracteres vira link para o endereço cortado; a marca dentro de um link herda a tinta da marca e perde contraste em várias marcas). Elas seguem abertas e entram na revisão do UI-SPEC e dos planos 12.8-07 a 12.8-11 junto com os fatos que o desenho corrigiu (achados 1, 2, 3, 6, 7 e 8).
+- Ninguém olhou o arquivo num celular, num leitor de tela ou no Safari/Firefox; o que foi exercitado é o que a seção anterior lista.
+
+O portão dos planos web (`grep -q '^approved: true'` neste arquivo) fica liberado por esta linha.
