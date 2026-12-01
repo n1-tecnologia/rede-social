@@ -623,8 +623,8 @@ Added by Phase 12.8 planning (2026-12-01). A member taps a magnifier in the app 
 - [x] **SRCH-14**: the statement plans through the existing tenant-prefixed `feed_posts` index with no sequential scan of `feed_posts` on a volume fixture in a member lane, in the default, keyset, `communities`-off and moderator shapes, with `enable_sort = off`; nothing asserts a trigram index, because there is none *(D-930 as amended, D-932)*
 - [ ] **SRCH-15**: the phase adds no index, column, function or migration (D-930 as amended on 2026-12-01, owner's option A): no `supabase/migrations/*` file is created or edited by it, and the plans' `files_modified` lists none *(D-930)*
 - [ ] **SRCH-16**: the plans record the revisit trigger of D-930 (a rare term above about 500 ms p95 on a hosted project, about 250,000 posts in one tenant, opens its own phase with a security review of an option-B definer function), and the owner's ledger carries the read-only volume check *(D-930)*
-- [ ] **SRCH-17**: `FEED_SEARCH_MIN_CHARS`, `FEED_SEARCH_MAX_CHARS` and `foldedLength` are exported from `@rede-social/module-feed/contracts` and the web imports them instead of using literals *(D-931)*
-- [ ] **SRCH-18**: a new web against an API that predates `q` treats the resulting 400 as the hint state, and an API with `q` against an older web changes no payload the old web parses *(release rule)*
+- [x] **SRCH-17**: `FEED_SEARCH_MIN_CHARS`, `FEED_SEARCH_MAX_CHARS` and `foldedLength` are exported from `@rede-social/module-feed/contracts` and the web imports them instead of using literals *(D-931)*
+- [x] **SRCH-18**: a new web against an API that predates `q` treats the resulting 400 as the hint state, and an API with `q` against an older web changes no payload the old web parses *(release rule)*
 - [x] **SRCH-19**: the `feed` manifest declares `nav` with placement `topbar`, icon `search`, label "Buscar", href `/busca`, no badge and `order: 8`, so the bootstrap sort puts `feed` between `store` and `notifications` and the default phone top row is Lupa, Notificações, Suporte and the avatar (the Reels is a tab and the Loja a bottom-bar tab; where a tenant's phone menu draws them at the top the row reads Reels, Loja, Lupa, Notificações, Suporte) *(D-939, D-940)*
 - [ ] **SRCH-20**: `ICONS` in `packages/core/ui/nav.ts` maps `search` to the lucide `Search` glyph (`iconFor('search')` is not the `LayoutGrid` fallback) *(D-939)*
 - [ ] **SRCH-21**: a top bar of three or four slots (the default, and the most the editor produces) keeps today's class strings byte for byte, and a bar of five or more, which only a phone menu saved before this phase that names two top items and not the lupa produces (six or more is unreachable), uses `px-2 min-[360px]:px-4` and `gap-0 min-[360px]:gap-1 min-[376px]:gap-2 min-[396px]:gap-3`, keeping every slot at 44 px and the home link at 48 px or more at 320, 360, 375, 390, 396 and 412 px, and the stale `TopBar` docblock about four slots is rewritten *(D-941, D-945)*
@@ -640,7 +640,7 @@ Added by Phase 12.8 planning (2026-12-01). A member taps a magnifier in the app 
 - [ ] **SRCH-31**: every string of the UI-SPEC Copywriting Contract is in `apps/web/messages/pt-BR/feed.json` (including `feed.nav`), none is a literal in TSX, and `apps/web/i18n/messages.test.ts` and `scripts/check-ui-literals.sh` pass *(D-937, D-938, PWA-03)*
 - [ ] **SRCH-32**: `docs/DEPLOY.md` gains a "Phase 12.8 release" section stating the order web then API and worker (there is no migration, D-930 as amended), the per-project volume check and the first-day checks, and the web plans refuse to run until sketch 029 carries the owner's `approved: true` *(D-939, release rule)*
 - [ ] **SRCH-33**: `12.8-MANUAL-PROOFS.md` ships with every row `pending`: the hosted statement plan and post volume, the Cloud Run and Vercel request-log check for `?q=`, the keyboard and Enter behaviour on a real phone, the screen-reader status line, the bar at 320 and 360 px on a real device, the Playwright run and the full `pnpm verify`; a row becomes `passed` only with the owner's evidence and date *(release rule, D-943)*
-- [ ] **SRCH-34**: the application never writes the term or any legend to a log line, an error message, a metric label or a thrown error's message; the access log keeps writing the path only, and a unit test fails if the search route or service passes `q` or `caption` to a logger *(D-943, T-04-05)*
+- [x] **SRCH-34**: the application never writes the term or any legend to a log line, an error message, a metric label or a thrown error's message; the access log keeps writing the path only, and a unit test fails if the search route or service passes `q` or `caption` to a logger *(D-943, T-04-05)*
 - [ ] **SRCH-35**: the "Menu do app" editor lists the lupa as an ordinary item that starts at "Topo" with no saved menu and counts toward the two top places; a menu saved before this phase that names two top items and not the lupa opens at "Topo do app · 2 de 2 itens extras" with the lupa UNNAMED (no place pressed, the note `admin.menu.unnamedNote`, a non-draggable chip in the preview) until the administrator presses a place; the counter counts named items only, Save sends named items only and never hides a lupa nobody hid, pressing any place (including "Oculto") names it and enables Save, `isDefault` compares the top as the phone draws it, "Restaurar o padrão" empties the unnamed set, and no sequence of presses can produce `top_too_large`; `validatePhoneMenu`, `phoneChrome` and the server are unchanged *(D-945, D-940, UI-D-936)*
 
 ### Database per tenant
@@ -1466,8 +1466,8 @@ Which phases cover which requirements. Updated during roadmap creation.
 | SRCH-14 | Phase 12.8 (plans 02, 04) | Complete |
 | SRCH-15 | Phase 12.8 (plans 01, 13) | Pending |
 | SRCH-16 | Phase 12.8 (plans 02, 13) | Pending |
-| SRCH-17 | Phase 12.8 (plans 01, 06) | Pending |
-| SRCH-18 | Phase 12.8 (plan 06) | Pending |
+| SRCH-17 | Phase 12.8 (plans 01, 06) | Complete |
+| SRCH-18 | Phase 12.8 (plan 06) | Complete |
 | SRCH-19 | Phase 12.8 (plan 05) | Complete |
 | SRCH-20 | Phase 12.8 (plan 07) | Pending |
 | SRCH-21 | Phase 12.8 (plans 07, 11) | Pending |
@@ -1483,7 +1483,7 @@ Which phases cover which requirements. Updated during roadmap creation.
 | SRCH-31 | Phase 12.8 (plan 09) | Pending |
 | SRCH-32 | Phase 12.8 (plan 13) | Pending |
 | SRCH-33 | Phase 12.8 (plans 11, 13) | Pending |
-| SRCH-34 | Phase 12.8 (plans 04, 06) | Pending |
+| SRCH-34 | Phase 12.8 (plans 04, 06) | Complete |
 | SRCH-35 | Phase 12.8 (plan 12) | Pending |
 | DBT-01 | Phase 09.2 (plans 02, 14) | Complete |
 | DBT-02 | Phase 09.2 (plans 03, 14) | Complete |

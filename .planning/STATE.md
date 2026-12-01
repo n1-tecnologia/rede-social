@@ -2,18 +2,18 @@
 gsd_state_version: "1.0"
 current_phase: "12.8"
 current_phase_name: Busca de publicações pela lupa do header
-current_plan: 6
+current_plan: 7
 status: executing
-stopped_at: Completed 12.8-05-PLAN.md
-last_updated: "2026-12-01T21:56:11.948Z"
+stopped_at: Completed 12.8-06-PLAN.md
+last_updated: "2026-12-01T22:03:07.978Z"
 last_activity: 2026-12-01
 last_activity_desc: Phase 12.8 execution started
-state_head: 6ed94fdaeae8a52f08b6b296b44b4bd7a1b6cf9a
+state_head: cd26a0bf093e7e99969be0aaaf6e82549bd99d00
 progress:
   total_phases: 39
   completed_phases: 0
   total_plans: 572
-  completed_plans: 536
+  completed_plans: 537
   percent: 0
 ---
 
@@ -29,9 +29,9 @@ See: .planning/PROJECT.md (updated 2026-10-19)
 ## Current Position
 
 Phase: 12.8 (Busca de publicações pela lupa do header) — EXECUTING
-Current Plan: 6
+Current Plan: 7
 Total Plans in Phase: 13
-Plan: 6 of 13
+Plan: 7 of 13
 Status: Ready to execute
 Last activity: 2026-12-01 — Phase 12.8 execution started
 
@@ -435,6 +435,7 @@ Progress: [███████████████████░] 160/162
 | Phase 12.8 P03 | 8 min | 3 tasks | 1 files |
 | Phase 12.8 P04 | 6 min | 3 tasks | 4 files |
 | Phase 12.8 P05 | 8 min | 3 tasks | 7 files |
+| Phase 12.8 P06 | 6 min | 2 tasks | 4 files |
 
 ## Accumulated Context
 
@@ -1259,6 +1260,7 @@ Recent decisions affecting current work:
 - [Phase 12.8]: 12.8-03: the search equals the post page for a block too: a block hides the blocked author from the blocker only (AD-2); SRCH-08's 'or who blocked the viewer' wording is not product behavior anywhere — A search that hid more than the post page would itself be a difference; the owner may reword SRCH-08 or decide on the stricter rule everywhere
 - [Phase 12.8]: 12.8-04: the search log guard lets query.limit through (a number the shape event carries) and flags any other mention of q, term, needle, caption or query in a logger call; the 12.8 isolation sweep sits in its own describe like the 12.6 and 12.7 sweeps
 - [Phase 12.8]: 12.8-05: the platform shell's absence of the lupa is asserted on enabledModulesForBootstrap (empty set and a set without feed), because a super_admin has no bootstrap list; the lab list order is feed, reels, events, social
+- [Phase 12.8]: 12.8-06: a 400 from the search API is the hint, never an error (covers an API older than the web); the loader logs status and code or kind only, never the term
 
 ### Pending Todos
 
@@ -1408,6 +1410,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-01T21:56:11.559Z
-Stopped at: Completed 12.8-05-PLAN.md
+Last session: 2026-12-01T22:03:07.589Z
+Stopped at: Completed 12.8-06-PLAN.md
 Resume file: None
