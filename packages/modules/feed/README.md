@@ -158,7 +158,12 @@ Contract keys the search added (12.8): the optional `q` query key of `feedQueryS
 
 ## Navigation
 
-- No nav entry: the feed is the Início page itself (href `/inicio`).
+- One TOPBAR slot, the lupa (D-939, SRCH-19): href `/busca`, label Buscar, icon `search`, order 8, no
+  badge. It sits between Loja (5) and Notificações (10), is not a fixed top slot (the administrator's
+  phone layout may move or hide it), and is a slot, never a tab, so no BottomNav or rail budget is
+  spent. It is listed only while the feed is enabled for the tenant, so with the feed off, or in the
+  platform shell, there is no lupa.
+- No tab entry: the feed itself is the Início page (href `/inicio`).
 - Home slot at order 10: the feed list, after the stories row (5) and the next-event card (7).
 
 ## Jobs

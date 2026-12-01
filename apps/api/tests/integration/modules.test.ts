@@ -1,4 +1,4 @@
-import { platformTenantsSchema, TENANT_HOST_HEADER } from '@rede-social/contracts';
+import { type ModuleKey, platformTenantsSchema, TENANT_HOST_HEADER } from '@rede-social/contracts';
 import { sqlClient } from '@rede-social/core/db';
 import type { AppEnv } from '@rede-social/core/server/auth/context';
 import { requireAuth } from '@rede-social/core/server/auth/require-auth';
@@ -8,6 +8,7 @@ import { requireModule } from '@rede-social/core/server/modules/require-module';
 import { requireRole } from '@rede-social/core/server/rbac/require-role';
 import { Hono } from 'hono';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { enabledModulesForBootstrap } from '../../src/modules/registry';
 import { adminSql, api, authAdmin, HOSTS, SEED_PASSWORD, signInAs } from './setup';
 
 /**
@@ -603,5 +604,71 @@ describe('PUT /v1/platform/tenants/{id}/modules/{key} — a toggle is live on th
 
     // Turning feed back on restores reels and social on the very next request.
     expect(await keys()).toEqual(['feed', 'reels', 'events', 'social']);
+  });
+});
+
+describe('GET /v1/me/bootstrap — the lupa slot of the feed (12.8-05, D-929, D-939, D-940)', () => {
+  const LUPA = {
+    placement: 'topbar',
+    label: 'Buscar',
+    icon: 'search',
+    href: '/busca',
+    order: 8,
+  };
+  const modulesOf = async (token: string) =>
+    ((await (await bootstrap(token)).json()) as BootstrapBody).modules;
+
+  it('15. every role that sees the feed receives the same lupa entry, on two reads and in parallel', async () => {
+    const supportToken = await signInAs('support@rede-demo.local', SEED_PASSWORD);
+    const sessions = [tokens.demoMember, supportToken, tokens.demoAdmin];
+    const entryOf = (modules: BootstrapBody['modules']) => modules.find((m) => m.key === 'feed');
+
+    // Parallel reads, one per role: the manifest is static data, so the entry is the same for all.
+    const first = await Promise.all(sessions.map(async (t) => entryOf(await modulesOf(t))));
+    const second = await Promise.all(sessions.map(async (t) => entryOf(await modulesOf(t))));
+    for (const entry of [...first, ...second]) {
+      expect(entry).toEqual({ key: 'feed', nav: LUPA, home: [{ order: 10 }], settings: {} });
+    }
+    // A tenant of another host gets the same entry (the lab member), at the head of its list.
+    expect(entryOf(await modulesOf(tokens.labMember))).toEqual(first[0]);
+  });
+
+  it('16. with feed switched off the bootstrap carries no feed entry and no lupa', async () => {
+    const labId = tenantIds.lab;
+    const [before] = await adminSql<{ enabled: boolean }[]>`
+      select enabled from public.tenant_modules
+       where tenant_id = ${labId}::uuid and module_key = 'feed'`;
+    expect(before?.enabled).toBe(true);
+    try {
+      await adminSql`update public.tenant_modules set enabled = false
+                     where tenant_id = ${labId}::uuid and module_key = 'feed'`;
+      moduleFlags.invalidate(labId);
+      const withoutFeed = await modulesOf(tokens.labMember);
+      expect(withoutFeed.map((m) => m.key)).not.toContain('feed');
+      expect(
+        withoutFeed.some((m) => (m.nav as { href?: string } | undefined)?.href === '/busca'),
+      ).toBe(false);
+    } finally {
+      await adminSql`update public.tenant_modules set enabled = true
+                     where tenant_id = ${labId}::uuid and module_key = 'feed'`;
+      moduleFlags.invalidate(labId);
+    }
+    expect((await modulesOf(tokens.labMember)).map((m) => m.key)).toContain('feed');
+  });
+
+  it('17. the platform shell (no tenant modules) and a tenant without the feed list no lupa', () => {
+    // The platform shell has no tenant modules, so the kernel list is empty and never holds `feed`.
+    expect(enabledModulesForBootstrap(new Set<ModuleKey>(), new Map())).toEqual([]);
+    // The lupa exists only because the feed is enabled: the same builder without it lists none.
+    const noFeed = enabledModulesForBootstrap(
+      new Set<ModuleKey>(['store', 'notifications']),
+      new Map(),
+    );
+    expect(noFeed.map((m) => m.key)).toEqual(['store', 'notifications']);
+    const withFeed = enabledModulesForBootstrap(
+      new Set<ModuleKey>(['store', 'notifications', 'feed']),
+      new Map(),
+    );
+    expect(withFeed.map((m) => m.key)).toEqual(['store', 'feed', 'notifications']);
   });
 });
