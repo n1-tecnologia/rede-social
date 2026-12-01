@@ -1,4 +1,5 @@
 import { sqlClient } from '@rede-social/core/db';
+import { moduleFlags } from '@rede-social/core/server/modules/flags-cache';
 import { type FeedPage, type FeedPost, feedPageSchema } from '@rede-social/module-feed/contracts';
 import { feedRoutes } from '@rede-social/module-feed/server';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -10,6 +11,9 @@ import {
   removeIdentitiesByPrefix,
   SEED_PASSWORD,
   signInAs,
+  withCommunitiesEnabled,
+  withSocialEnabled,
+  withStoreEnabled,
 } from './setup';
 
 /**
@@ -21,6 +25,10 @@ import {
  * `PREFIX`, so a crashed run is swept by prefix beside the identity. A per-run ASCII `MARK` is part of every searched word,
  * so the seeded posts of other suites can never match. Test ORDER is load-bearing (`fileParallelism: false`, declaration
  * order): the tracer publishes once, the refusals read; plans 12.8-03 and 12.8-04 extend this file after them.
+ *
+ * 12.8-03 (SRCH-04 to SRCH-08, SRCH-11; D-927 to D-932, D-940) adds the viewer matrix: the search is proven equal to the
+ * post page itself (`GET /v1/feed/posts/{id}`) for every viewer kind, in both directions, with three named exceptions
+ * and no others. See the docblocks of the three describes at the bottom.
  */
 
 type Envelope = { error: { code: string; message?: string; details?: Record<string, unknown> } };
@@ -30,7 +38,10 @@ const SHARED = 'srch128';
 /** ASCII, lower-case and unique per run: part of every searched word. */
 const MARK = `m${Date.now().toString(36)}`;
 
-const tokens = { labAdmin: '', member: '' };
+const tokens = { labAdmin: '', labSupport: '', member: '' };
+let labTenantId = '';
+/** Undo steps of the 12.8-03 world (module switches), run in reverse by the file's `afterAll`. */
+const restores: (() => Promise<void>)[] = [];
 
 const request = (path: string, token: string, init: RequestInit = {}, host = HOSTS.lab) =>
   api.request(path, {
@@ -57,8 +68,17 @@ async function pageOf(res: Response, label: string): Promise<FeedPage> {
   return feedPageSchema.parse(await res.json()) as FeedPage;
 }
 
+/** The marker every video asset the 12.8-03 matrix writes carries (the crash sweep's key for assets). */
+const VIDEO_FILENAME = 'search-12-8.mp4';
+
 async function sweep(): Promise<void> {
   await adminSql`delete from public.feed_posts where caption like ${`${PREFIX}%`}`;
+  await adminSql`delete from public.media_assets where filename = ${VIDEO_FILENAME}`;
+  const products = adminSql`select id from public.store_products where name like ${`${PREFIX}%`}`;
+  await adminSql`delete from public.store_entitlements where product_id in (${products})`;
+  await adminSql`delete from public.store_orders where product_id in (${products})`;
+  await adminSql`delete from public.store_products where name like ${`${PREFIX}%`}`;
+  await adminSql`delete from public.communities where name like ${`${PREFIX}%`}`;
 }
 
 beforeAll(async () => {
@@ -66,6 +86,11 @@ beforeAll(async () => {
   await removeIdentitiesByPrefix(SHARED);
   await sweep();
   tokens.labAdmin = await signInAs('admin@rede-lab.local', SEED_PASSWORD);
+  tokens.labSupport = await signInAs('support@rede-lab.local', SEED_PASSWORD);
+  const [lab] = await adminSql<
+    { id: string }[]
+  >`select id::text as id from public.tenants where slug = 'rede-lab'`;
+  labTenantId = lab?.id ?? '';
   const identity = await createSharedIdentity({
     prefix: SHARED,
     memberships: [{ host: 'lab', displayName: `${PREFIX}leitor` }],
@@ -76,6 +101,9 @@ beforeAll(async () => {
 afterAll(async () => {
   await sweep();
   await removeIdentitiesByPrefix(SHARED);
+  // Every module switched for the 12.8-03 world goes back to the state it was found in (a rerun leaves tenant_modules alone).
+  for (const restore of restores.splice(0).reverse()) await restore();
+  moduleFlags.invalidate(labTenantId);
   await adminSql.end();
   await sqlClient.end();
 });
@@ -202,5 +230,351 @@ describe('12.8 refusals', () => {
     expect(parameters.some((parameter) => parameter.name === 'q' && parameter.in === 'query')).toBe(
       true,
     );
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Plan 12.8-03: the viewer matrix. Everything below proves ONE rule: the search returns a post only when the post page
+// (`GET /v1/feed/posts/{id}`) would serve the SAME viewer, and omits a post only when the post page refuses it, with three
+// named exceptions and no others. The post page is read over HTTP for every id; the predicate is never re-read here.
+// ---------------------------------------------------------------------------------------------------------------------
+
+type Person = { label: string; email: string; token: string; userId: string; membershipId: string };
+
+const PERSON_KEYS = [
+  'author',
+  'follower',
+  'stranger',
+  'other',
+  'buyer',
+  'reader',
+  'blocker',
+  'blockee',
+  'vid',
+  'vfan',
+] as const;
+type PersonKey = (typeof PERSON_KEYS)[number];
+
+const people = Object.fromEntries(
+  PERSON_KEYS.map((label) => [
+    label,
+    { label, email: '', token: '', userId: '', membershipId: '' },
+  ]),
+) as Record<PersonKey, Person>;
+
+const staff = { adminUserId: '', supportUserId: '' };
+const world = {
+  openOrg: '',
+  lockedOrg: '',
+  doomedOrg: '',
+  memberComm: '',
+  productId: '',
+};
+
+/** A viewer of the matrix: a label for the failure message and the bearer token. */
+type Viewer = { label: string; token: string };
+/** One fixture: the per-run term and every post id written for it. */
+type Group = { term: string; postIds: string[] };
+
+const asViewer = (person: Person): Viewer => ({ label: person.label, token: person.token });
+const ADMIN = (): Viewer => ({ label: 'moderator (seeded lab admin)', token: tokens.labAdmin });
+const SUPPORT = (): Viewer => ({ label: 'support (seeded lab support)', token: tokens.labSupport });
+
+const caption = (term: string, label: string): string => `${PREFIX}${term} ${label}`;
+const hoursAgo = (hours: number): string => new Date(Date.now() - hours * 3_600_000).toISOString();
+const sorted = (list: Iterable<string>): string[] => [...list].sort();
+
+/** The text of an answer with the per-request id taken out, so two answers compare byte for byte. */
+const bodyText = async (res: Response): Promise<string> =>
+  (await res.text()).replace(/"requestId":"[^"]*"/g, '"requestId":"-"');
+
+const follow = (from: Person, target: Person) =>
+  request(`/v1/social/follows/${target.membershipId}`, from.token, { method: 'PUT' });
+const unfollow = (from: Person, target: Person) =>
+  request(`/v1/social/follows/${target.membershipId}`, from.token, { method: 'DELETE' });
+
+/** `GET /v1/feed/posts/{id}` as `token`: the rule every search result must satisfy for the SAME viewer. */
+const postPage = (postId: string, token: string) => request(`/v1/feed/posts/${postId}`, token);
+
+/** Turns a lab module on or off for a span (the way `withModuleEnabled` does) and returns the way back. */
+async function setLabModule(key: string, enabled: boolean): Promise<() => Promise<void>> {
+  const [previous] = await adminSql<{ enabled: boolean }[]>`
+    select enabled from public.tenant_modules
+     where tenant_id = ${labTenantId}::uuid and module_key = ${key}`;
+  const write = async (value: boolean | null) => {
+    if (value === null) {
+      await adminSql`
+        delete from public.tenant_modules
+         where tenant_id = ${labTenantId}::uuid and module_key = ${key}`;
+    } else {
+      await adminSql`
+        insert into public.tenant_modules (tenant_id, module_key, enabled)
+        values (${labTenantId}::uuid, ${key}, ${value})
+        on conflict (tenant_id, module_key) do update set enabled = ${value}, updated_at = now()`;
+    }
+    moduleFlags.invalidate(labTenantId);
+  };
+  await write(enabled);
+  return () => write(previous ? previous.enabled : null);
+}
+
+async function makePerson(label: PersonKey): Promise<void> {
+  const person = people[label];
+  const identity = await createSharedIdentity({
+    prefix: SHARED,
+    memberships: [{ host: 'lab', displayName: `${PREFIX}${label}` }],
+  });
+  person.email = identity.email;
+  person.userId = identity.userId;
+  person.token = await signInAs(identity.email, SEED_PASSWORD);
+  const [row] = await adminSql<{ id: string }[]>`
+    select id::text as id from public.memberships
+     where tenant_id = ${labTenantId}::uuid and user_id = ${identity.userId}::uuid`;
+  if (!row) throw new Error(`no lab membership for ${label}`);
+  person.membershipId = row.id;
+}
+
+/** Publishes through the real route and returns the post (the audience it was written with is asserted by callers). */
+async function publishAs(token: string, text: string): Promise<FeedPost> {
+  const res = await publish(token, text);
+  expect(res.status, `publish -> ${await res.clone().text()}`).toBe(201);
+  return (await res.json()) as FeedPost;
+}
+
+async function communityPost(
+  authorUserId: string,
+  communityId: string,
+  text: string,
+  visibility: 'community' | 'tenant' = 'community',
+  createdAt: string = new Date().toISOString(),
+): Promise<string> {
+  const [row] = await adminSql<{ id: string }[]>`
+    insert into public.feed_posts
+      (tenant_id, author_user_id, caption, visibility, community_id, created_at)
+    values (${labTenantId}::uuid, ${authorUserId}::uuid, ${text}, ${visibility},
+            ${communityId}::uuid, ${createdAt}::timestamptz)
+    returning id::text as id`;
+  return row?.id ?? '';
+}
+
+/** A plain post at a fixed instant (`followers` for a member, `tenant` for the organization's voice). */
+async function plainPost(
+  authorUserId: string,
+  text: string,
+  visibility: 'followers' | 'tenant',
+  createdAt: string = new Date().toISOString(),
+): Promise<string> {
+  const [row] = await adminSql<{ id: string }[]>`
+    insert into public.feed_posts (tenant_id, author_user_id, caption, visibility, created_at)
+    values (${labTenantId}::uuid, ${authorUserId}::uuid, ${text}, ${visibility}, ${createdAt}::timestamptz)
+    returning id::text as id`;
+  return row?.id ?? '';
+}
+
+type AssetStatus = 'pending' | 'processing' | 'ready' | 'failed' | 'rejected';
+
+/** A video post written straight into the tables (the `fake` provider posture), so the asset status is exactly the one the case needs. */
+async function videoPost(input: {
+  authorUserId: string;
+  caption: string;
+  status: AssetStatus;
+  deletedAsset?: boolean;
+}): Promise<string> {
+  const ready = input.status === 'ready';
+  const [asset] = await adminSql<{ id: string }[]>`
+    insert into public.media_assets
+      (tenant_id, owner_user_id, kind, purpose, status, provider, provider_asset_id, playback_id,
+       mime, bytes, width, height, duration_seconds, aspect_ratio, filename, ready_at, deleted_at)
+    values (${labTenantId}::uuid, ${input.authorUserId}::uuid, 'video', 'post', ${input.status}, 'fake',
+            ${`fake-${crypto.randomUUID()}`}, ${ready ? `pb-${crypto.randomUUID()}` : null},
+            'video/mp4', 1048576, 1080, 1920, ${ready ? 15 : null}, '9:16', ${VIDEO_FILENAME},
+            ${ready ? adminSql`now()` : null}, ${input.deletedAsset ? adminSql`now()` : null})
+    returning id::text as id`;
+  const assetId = asset?.id ?? '';
+  const [post] = await adminSql<{ id: string }[]>`
+    insert into public.feed_posts (tenant_id, author_user_id, caption, visibility, media_kind)
+    values (${labTenantId}::uuid, ${input.authorUserId}::uuid, ${input.caption}, 'followers', 'video')
+    returning id::text as id`;
+  const postId = post?.id ?? '';
+  await adminSql`
+    insert into public.feed_post_media
+      (tenant_id, post_id, post_media_kind, media_asset_id, kind, position)
+    values (${labTenantId}::uuid, ${postId}::uuid, 'video', ${assetId}::uuid, 'video', 0)`;
+  return postId;
+}
+
+const entitle = async (who: Person): Promise<void> => {
+  const res = await request(`/v1/store/products/${world.productId}/purchase`, who.token, {
+    method: 'POST',
+    body: JSON.stringify({ expectedAmountCents: 1990 }),
+  });
+  expect(res.status, `purchase -> ${await res.clone().text()}`).toBe(200);
+};
+const setEntitlement = (who: Person, status: 'active' | 'revoked') =>
+  adminSql`
+    update public.store_entitlements set status = ${status}
+     where product_id = ${world.productId}::uuid and user_id = ${who.userId}::uuid`;
+
+let worldOnce: Promise<void> | undefined;
+
+/**
+ * The shared world of the three describes, built ONCE for the file so any of them runs alone: `social`, `communities` and
+ * `store` switched on for the lab tenant (put back in the file's `afterAll`), ten throwaway members, an open organization
+ * community, one behind a product that `buyer` holds, one that is soft-deleted later, and a member community of `author`.
+ */
+function buildWorld(): Promise<void> {
+  worldOnce ??= (async () => {
+    restores.push(await withSocialEnabled('lab'));
+    restores.push(await withCommunitiesEnabled('lab'));
+    restores.push(await withStoreEnabled('lab'));
+    moduleFlags.invalidate(labTenantId);
+    for (const label of PERSON_KEYS) await makePerson(label);
+    const [admin] = await adminSql<{ user_id: string }[]>`
+      select m.user_id::text as user_id from public.memberships m
+        join public.users u on u.id = m.user_id
+       where m.tenant_id = ${labTenantId}::uuid and u.email = 'admin@rede-lab.local'`;
+    const [support] = await adminSql<{ user_id: string }[]>`
+      select m.user_id::text as user_id from public.memberships m
+        join public.users u on u.id = m.user_id
+       where m.tenant_id = ${labTenantId}::uuid and u.email = 'support@rede-lab.local'`;
+    staff.adminUserId = admin?.user_id ?? '';
+    staff.supportUserId = support?.user_id ?? '';
+
+    for (const [key, name] of [
+      ['openOrg', 'aberta'],
+      ['lockedOrg', 'trancada'],
+      ['doomedOrg', 'apagada'],
+    ] as const) {
+      const created = await request('/v1/communities', tokens.labAdmin, {
+        method: 'POST',
+        body: JSON.stringify({ name: `${PREFIX}${name}` }),
+      });
+      expect(created.status, `community ${name} -> ${await created.clone().text()}`).toBe(201);
+      world[key] = ((await created.json()) as { id: string }).id;
+    }
+    const product = await request('/v1/store/products', tokens.labAdmin, {
+      method: 'POST',
+      body: JSON.stringify({
+        name: `${PREFIX}produto`,
+        priceCents: 1990,
+        communityIds: [world.lockedOrg],
+      }),
+    });
+    expect(product.status, `product -> ${await product.clone().text()}`).toBe(201);
+    world.productId = ((await product.json()) as { id: string }).id;
+    await entitle(people.buyer);
+
+    const member = await request('/v1/communities', people.author.token, {
+      method: 'POST',
+      body: JSON.stringify({ name: `${PREFIX}comunidade da autora` }),
+    });
+    expect(member.status, `member community -> ${await member.clone().text()}`).toBe(201);
+    world.memberComm = ((await member.json()) as { id: string }).id;
+
+    // follower follows author; vfan follows vid. Nobody else follows anybody.
+    expect((await follow(people.follower, people.author)).status).toBe(200);
+    expect((await follow(people.vfan, people.vid)).status).toBe(200);
+  })();
+  return worldOnce;
+}
+
+/** A 200 whose body is not the locked community's free sample counts as SERVED; a 403, a 404 and the sample count as refused. */
+async function servedByPostPage(postId: string, token: string): Promise<boolean> {
+  const res = await postPage(postId, token);
+  const text = await res.text();
+  if (res.status !== 200) {
+    expect([403, 404], `post page of ${postId} answered ${res.status}`).toContain(res.status);
+    return false;
+  }
+  return (JSON.parse(text) as FeedPost).access !== 'sample';
+}
+
+/** The ids of one search page (`limit=25` holds every fixture), parsed through the published contract. */
+async function foundBy(term: string, viewer: Viewer): Promise<FeedPost[]> {
+  const page = await pageOf(
+    await search(term, viewer.token, '&limit=25'),
+    `${viewer.label} searches`,
+  );
+  return page.items;
+}
+
+/**
+ * The named exceptions of D-927, and no others. An exception names a post the search MUST omit for this viewer; when
+ * `pageServes` is set the post page must serve it (proving the exception is real and not a hidden refusal).
+ */
+type Exception = { id: string; pageServes?: boolean };
+
+/**
+ * The equality helper: for EVERY post of the fixture the search returns it exactly when the post page serves it, in both
+ * directions, apart from the `exceptions` the caller names. The search may also never return an id outside the fixture.
+ * Returns the ids found, so the caller can assert the concrete set as well (a helper bug cannot then pass vacuously).
+ */
+async function expectGateEquality(
+  viewer: Viewer,
+  group: Group,
+  exceptions: Exception[] = [],
+): Promise<Set<string>> {
+  const found = new Set(ids(await foundBy(group.term, viewer)));
+  for (const id of found) {
+    expect(group.postIds, `${viewer.label}: ${id} is a post of the fixture`).toContain(id);
+  }
+  const named = new Map(exceptions.map((entry) => [entry.id, entry]));
+  for (const id of group.postIds) {
+    const served = await servedByPostPage(id, viewer.token);
+    const exception = named.get(id);
+    if (exception) {
+      expect(found.has(id), `${viewer.label}: exception ${id} must be omitted`).toBe(false);
+      if (exception.pageServes !== undefined) {
+        expect(served, `${viewer.label}: the post page verdict of exception ${id}`).toBe(
+          exception.pageServes,
+        );
+      }
+      continue;
+    }
+    expect(
+      found.has(id),
+      `${viewer.label}: ${id} search=${found.has(id)} but the post page served=${served}`,
+    ).toBe(served);
+  }
+  return found;
+}
+
+describe('12.8 gate tracer', () => {
+  const group: Group = { term: `trc${MARK}`, postIds: [] };
+  const fx = { org: '', aF: '', oF: '', comm: '' };
+
+  beforeAll(async () => {
+    await buildWorld();
+    fx.org = (await publishAs(tokens.labAdmin, caption(group.term, 'organizacao'))).id;
+    const authorPost = await publishAs(people.author.token, caption(group.term, 'da autora'));
+    expect(authorPost.audience).toBe('followers');
+    fx.aF = authorPost.id;
+    const otherPost = await publishAs(people.other.token, caption(group.term, 'do outro'));
+    expect(otherPost.audience).toBe('followers');
+    fx.oF = otherPost.id;
+    fx.comm = await communityPost(
+      people.other.userId,
+      world.openOrg,
+      caption(group.term, 'na comunidade aberta'),
+    );
+    group.postIds = [fx.org, fx.aF, fx.oF, fx.comm];
+  });
+
+  it('1. SRCH-05, D-927: for a stranger, a follower and the author the search returns exactly the posts the post page serves, in both directions', async () => {
+    // The fixture is real: the administrator reads every post of it on the post page, so an omission below cannot be a
+    // global failure that happens to look like a refusal.
+    for (const id of group.postIds) {
+      expect(await servedByPostPage(id, tokens.labAdmin), `admin serves ${id}`).toBe(true);
+    }
+
+    const cases: [Person, string[]][] = [
+      [people.stranger, [fx.org, fx.comm]],
+      [people.follower, [fx.org, fx.aF, fx.comm]],
+      [people.author, [fx.org, fx.aF, fx.comm]],
+    ];
+    for (const [person, expected] of cases) {
+      const found = await expectGateEquality(asViewer(person), group);
+      expect(sorted(found), `${person.label} finds exactly`).toEqual(sorted(expected));
+    }
   });
 });
