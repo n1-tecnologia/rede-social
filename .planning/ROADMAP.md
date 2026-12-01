@@ -2479,7 +2479,7 @@ Plans:
   4. The lupa sits immediately before the bell for every role that sees the feed (the default phone top row is Lupa, Notificações and Suporte, three slots), is absent when `feed` is off and in the platform shell, can be moved or hidden by the administrator's phone layout, and the "Menu do app" editor lists it as an ordinary item that starts at the top and counts toward the two top places, opening a menu saved before this phase (two top items, no lupa) without a refused Save; the header still fits with a fifth slot, which only such a saved menu produces (home link at 48 px or more, every target 44 px), through a dense ladder that leaves a bar of four or fewer slots exactly as it is.
   5. A page of results costs one statement against the feed tables with no index and no migration, the application never writes the term to a log, and the release is expand-only and ordered (web first, then API and worker, because the lupa travels in the API's bootstrap) with every proof only the owner can run (the hosted statement plan and volume, the request-log check, the real-phone walk, the sketch approval) a pending row of his ledger.
 
-**Plans:** 1/13 plans executed
+**Plans:** 2/13 plans executed
 
 Plans:
 
@@ -2489,7 +2489,7 @@ Plans:
 
 **Wave 2** *(blocked on Wave 1 completion)*
 
-- [ ] 12.8-02-PLAN.md — pgTAP 245: the fold and literal wildcards, the plan pins of the real statement in four shapes, the cross-tenant negatives and gate equality per viewer kind (no index to pin)
+- [x] 12.8-02-PLAN.md — pgTAP 245: the fold and literal wildcards, the plan pins of the real statement in four shapes, the cross-tenant negatives and gate equality per viewer kind (no index to pin)
 
 **Wave 3** *(blocked on Wave 2 completion)*
 
@@ -2667,7 +2667,7 @@ Phases execute in numeric order: 1 -> 2 -> 3 -> 4 -> 5 -> 05.1 -> 05.2 -> 05.3 -
 | 12.5. Mensagem de voz no chat (INSERTED) | 18/18 | Complete    | 2026-11-17 |
 | 12.6. Grade de publicações no perfil (INSERTED) | 11/11 | Complete    | 2026-11-27 |
 | 12.7. Fixar publicações no próprio perfil (INSERTED) | 9/9 | In Progress|  |
-| 12.8. Busca de publicações pela lupa do header (INSERTED) | 1/13 | In Progress|  |
+| 12.8. Busca de publicações pela lupa do header (INSERTED) | 2/13 | In Progress|  |
 | 13. App nativo iOS e Android por tenant (white-label) | 13/32 | In Progress|  |
 
 ---

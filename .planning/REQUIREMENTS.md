@@ -616,10 +616,10 @@ Added by Phase 12.8 planning (2026-12-01). A member taps a magnifier in the app 
 - [ ] **SRCH-07**: with `feed` off the route answers the module 404; with `social` off no `followers` post is found while a member-community post stays findable; with `communities` off no community post is found *(D-929, D-927)*
 - [ ] **SRCH-08**: a post in a community locked for the viewer (including its free sample), a post of an author the viewer blocked or who blocked the viewer, a deleted post and a post whose community is deleted are never found *(D-927)*
 - [ ] **SRCH-09**: a tenant's search never returns another tenant's post, proven in pgTAP and in the API isolation sweep with a positive control in the same block *(tenant isolation exit gate, D-927)*
-- [ ] **SRCH-10**: a term matches when it occurs anywhere in `caption` ignoring case and accents with the one fold `app.imm_unaccent(lower(...))` applied to both sides in SQL, so `goncal` finds `Gonçalves` and `MUNOZ` finds `Muñoz` *(D-926, D-930)*
+- [x] **SRCH-10**: a term matches when it occurs anywhere in `caption` ignoring case and accents with the one fold `app.imm_unaccent(lower(...))` applied to both sides in SQL, so `goncal` finds `Gonçalves` and `MUNOZ` finds `Muñoz` *(D-926, D-930)*
 - [ ] **SRCH-11**: `%`, `_` and `\` in a term are literal (`likeEscape` and `escape '\'`), a term of `%` matches only a caption containing a percent sign, and a post with an empty caption never matches *(D-926, D-930)*
 - [x] **SRCH-12**: the API trims and collapses whitespace in `q`, refuses a term whose NFD-stripped length is under `FEED_SEARCH_MIN_CHARS = 3` (including an empty `q` and a term made only of combining marks) with `q_too_short`, and a term over `FEED_SEARCH_MAX_CHARS = 80` with `q_too_long`, both as 400, before any statement runs *(D-931)*
-- [ ] **SRCH-13**: the Postgres fold of the pinned divergence list and of the Portuguese letter set is asserted in pgTAP so a database whose collation or `unaccent` rules differ fails the run *(D-930)*
+- [x] **SRCH-13**: the Postgres fold of the pinned divergence list and of the Portuguese letter set is asserted in pgTAP so a database whose collation or `unaccent` rules differ fails the run *(D-930)*
 - [ ] **SRCH-14**: the statement plans through the existing tenant-prefixed `feed_posts` index with no sequential scan of `feed_posts` on a volume fixture in a member lane, in the default, keyset, `communities`-off and moderator shapes, with `enable_sort = off`; nothing asserts a trigram index, because there is none *(D-930 as amended, D-932)*
 - [ ] **SRCH-15**: the phase adds no index, column, function or migration (D-930 as amended on 2026-12-01, owner's option A): no `supabase/migrations/*` file is created or edited by it, and the plans' `files_modified` lists none *(D-930)*
 - [ ] **SRCH-16**: the plans record the revisit trigger of D-930 (a rare term above about 500 ms p95 on a hosted project, about 250,000 posts in one tenant, opens its own phase with a security review of an option-B definer function), and the owner's ledger carries the read-only volume check *(D-930)*
@@ -1459,10 +1459,10 @@ Which phases cover which requirements. Updated during roadmap creation.
 | SRCH-07 | Phase 12.8 (plan 03) | Pending |
 | SRCH-08 | Phase 12.8 (plan 03) | Pending |
 | SRCH-09 | Phase 12.8 (plans 02, 04) | Pending |
-| SRCH-10 | Phase 12.8 (plans 01, 02) | Pending |
+| SRCH-10 | Phase 12.8 (plans 01, 02) | Complete |
 | SRCH-11 | Phase 12.8 (plans 01, 02, 03) | Pending |
 | SRCH-12 | Phase 12.8 (plan 01) | Complete |
-| SRCH-13 | Phase 12.8 (plan 02) | Pending |
+| SRCH-13 | Phase 12.8 (plan 02) | Complete |
 | SRCH-14 | Phase 12.8 (plans 02, 04) | Pending |
 | SRCH-15 | Phase 12.8 (plans 01, 13) | Pending |
 | SRCH-16 | Phase 12.8 (plans 02, 13) | Pending |

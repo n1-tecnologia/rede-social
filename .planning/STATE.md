@@ -2,18 +2,18 @@
 gsd_state_version: "1.0"
 current_phase: "12.8"
 current_phase_name: Busca de publicações pela lupa do header
-current_plan: 2
+current_plan: 3
 status: executing
-stopped_at: Completed 12.8-01-PLAN.md
-last_updated: "2026-12-01T21:19:23.681Z"
+stopped_at: Completed 12.8-02-PLAN.md
+last_updated: "2026-12-01T21:30:31.116Z"
 last_activity: 2026-12-01
 last_activity_desc: Phase 12.8 execution started
-state_head: 6c4a91a1e6c96615b5f94d43fdc4f280ee48ad75
+state_head: 6b10288ca0070e790cfbdc4eb52ecbdcec666521
 progress:
   total_phases: 39
   completed_phases: 0
   total_plans: 572
-  completed_plans: 532
+  completed_plans: 533
   percent: 0
 ---
 
@@ -29,9 +29,9 @@ See: .planning/PROJECT.md (updated 2026-10-19)
 ## Current Position
 
 Phase: 12.8 (Busca de publicações pela lupa do header) — EXECUTING
-Current Plan: 2
+Current Plan: 3
 Total Plans in Phase: 13
-Plan: 2 of 13
+Plan: 3 of 13
 Status: Ready to execute
 Last activity: 2026-12-01 — Phase 12.8 execution started
 
@@ -431,6 +431,7 @@ Progress: [███████████████████░] 160/162
 | Phase 12.7 P08 | 40min | 2 tasks | 2 files |
 | Phase 12.7 P09 | 10min | 3 tasks | 4 files |
 | Phase 12.8 P01 | 6 min | 3 tasks | 6 files |
+| Phase 12.8 P02 | 10 min | 3 tasks | 1 files |
 
 ## Accumulated Context
 
@@ -1250,6 +1251,8 @@ Recent decisions affecting current work:
 - [Phase 11.1]: 11.1-18: release order is migrations, then API and worker together, then web (inverse of Phase 11), because every new response key is optional and emitted only at non-default values — the previous web never meets a new key while links hold the defaults; the new API is safe against the previous web
 - [Phase 11.1]: 11.1-19: WR-01 fixed at the source: postCardBase nulls shareUrl when postActionsView(post).share is false; no render-site gate, no packages/ or server change (D-888, D-889)
 - [Phase 12.8]: 12.8-01: the author's own unfinished video stays findable by its author; every other viewer finds a video post only once it is ready (A4) — Same rule as the post page and the author's grid (D-907, REELS-03)
+- [Phase 12.8]: 12.8-02: the blocked member still finds the blocker's post in the search (viewer predicate, AD-2); the plan's 'absent in both directions' is not the product rule — app.is_blocked_by_viewer is true only for the blocker's lane
+- [Phase 12.8]: 12.8-02: a locked community's sample for the NOT_LOCKED negative must be a tenant-visibility post (app.feed_sample_post_ids) — a community-visibility sample is hidden by RLS and makes the negative vacuous
 
 ### Pending Todos
 
@@ -1399,6 +1402,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-01T21:19:23.304Z
-Stopped at: Completed 12.8-01-PLAN.md
+Last session: 2026-12-01T21:30:30.733Z
+Stopped at: Completed 12.8-02-PLAN.md
 Resume file: None
