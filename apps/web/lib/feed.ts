@@ -224,13 +224,44 @@ export type SearchPageResult =
   | { status: 'unavailable' };
 
 /**
- * `GET /v1/feed?q=&limit=` (12.8, D-931, D-938) turned into the search page's four states. A term that
- * is not searchable returns `hint` WITHOUT calling the API.
+ * `GET /v1/feed?q=&limit=` (12.8, D-931, D-938) turned into the search page's four states. Never throws
+ * to the page.
+ *
+ * - A term that is not searchable returns `hint` WITHOUT calling the API.
+ * - A 400 is `hint`, never an error: it is a term the API refuses, or an API older than this web that
+ *   does not know the key `q` and answers 400 on its strict query (SRCH-18).
+ * - A 404 is `absent` (the module is off, or a flag flip).
+ * - A refusal `bootstrapRedirectPath` knows becomes a navigation, performed OUTSIDE the try/catch
+ *   because `redirect()` throws in Next 16.
+ * - Any other failure is `unavailable`. The failure log carries `{ status, code }` or `{ kind }` only:
+ *   never the term, a caption, the URL or `String(error)` (an error string can carry the request URL).
  */
 export async function loadSearchPage(term: string): Promise<SearchPageResult> {
   if (!isSearchableTerm(term)) return { status: 'hint' };
-  const page = await getFeed({ q: term, limit: FEED_PAGE_SIZE });
-  return { status: 'ok', page };
+
+  let path: string | null = null;
+  let result: SearchPageResult = { status: 'unavailable' };
+  try {
+    const page = await getFeed({ q: term, limit: FEED_PAGE_SIZE });
+    result = { status: 'ok', page };
+  } catch (error) {
+    if (error instanceof ApiClientError) {
+      if (error.status === 400) {
+        result = { status: 'hint' };
+      } else if (error.status === 404) {
+        result = { status: 'absent' };
+      } else {
+        path = bootstrapRedirectPath(error);
+        if (!path)
+          console.error('feed.search.load_failed', { status: error.status, code: error.code });
+      }
+    } else {
+      console.error('feed.search.load_failed', { kind: 'unexpected' });
+    }
+  }
+
+  if (path) redirect(path);
+  return result;
 }
 
 /**

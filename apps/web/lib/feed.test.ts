@@ -303,6 +303,74 @@ describe('loadSearchPage - the happy path', () => {
   );
 });
 
+describe('loadSearchPage - the four answers', () => {
+  const TERM = 'Coração';
+
+  it('R1: a 400 is a hint, an API older than the web being one of its causes', async () => {
+    vi.mocked(apiFetch).mockResolvedValue(apiRefusal(400, 'VALIDATION_ERROR'));
+    await expect(loadSearchPage(TERM)).resolves.toEqual({ status: 'hint' });
+    expect(console.error).not.toHaveBeenCalled();
+  });
+
+  it('R2: a 404 MODULE_DISABLED is absent', async () => {
+    vi.mocked(apiFetch).mockResolvedValue(apiRefusal(404, 'MODULE_DISABLED'));
+    await expect(loadSearchPage(TERM)).resolves.toEqual({ status: 'absent' });
+  });
+
+  it('R3: a 500 is unavailable and logs the status and the code only', async () => {
+    vi.mocked(apiFetch).mockResolvedValue(apiRefusal(500, 'INTERNAL'));
+    await expect(loadSearchPage(TERM)).resolves.toEqual({ status: 'unavailable' });
+    expect(console.error).toHaveBeenCalledWith('feed.search.load_failed', {
+      status: 500,
+      code: 'INTERNAL',
+    });
+  });
+
+  it('R4: a rejected fetch is unavailable and logs the kind only', async () => {
+    vi.mocked(apiFetch).mockRejectedValue(new Error('socket hang up'));
+    await expect(loadSearchPage(TERM)).resolves.toEqual({ status: 'unavailable' });
+    expect(console.error).toHaveBeenCalledWith('feed.search.load_failed', { kind: 'unexpected' });
+  });
+
+  it('R5: a 200 whose body is not a page is unavailable', async () => {
+    vi.mocked(apiFetch).mockResolvedValue(json({ items: 'nope' }, 200));
+    await expect(loadSearchPage(TERM)).resolves.toEqual({ status: 'unavailable' });
+  });
+
+  it.each([
+    ['a 401', 401, 'UNAUTHORIZED', '/entrar'],
+    ['a host mismatch', 403, 'TENANT_HOST_MISMATCH', '/participar'],
+  ])('R6: %s is a redirect, outside the try/catch', async (_label, status, code, path) => {
+    vi.mocked(apiFetch).mockResolvedValue(apiRefusal(status, code));
+    await expect(loadSearchPage(TERM)).rejects.toThrow(`redirect:${path}`);
+    expect(redirect).toHaveBeenCalledTimes(1);
+    expect(console.error).not.toHaveBeenCalled();
+  });
+
+  it('R7: no log line of a failure holds the term, its folded form or the URL', async () => {
+    const marker = 'Coração Ímpar';
+    const folded = 'coracao impar';
+    vi.mocked(apiFetch).mockResolvedValueOnce(apiRefusal(500, 'INTERNAL'));
+    await loadSearchPage(marker);
+    vi.mocked(apiFetch).mockRejectedValueOnce(
+      new Error(`fetch failed: /v1/feed?q=${encodeURIComponent(marker)}`),
+    );
+    await loadSearchPage(marker);
+    vi.mocked(apiFetch).mockResolvedValueOnce(json({ items: 'nope' }, 200));
+    await loadSearchPage(marker);
+
+    const calls = vi.mocked(console.error).mock.calls;
+    expect(calls).toHaveLength(3);
+    for (const call of calls) {
+      const written = JSON.stringify(call).toLowerCase();
+      expect(written).not.toContain(marker.toLowerCase());
+      expect(written).not.toContain(folded);
+      expect(written).not.toContain(encodeURIComponent(marker).toLowerCase());
+      expect(written).not.toContain('/v1/feed');
+    }
+  });
+});
+
 describe('getAuthorCount - the four answers', () => {
   it('C1: a 200 is ok with the count, read from the sibling route with the id encoded', async () => {
     vi.mocked(apiFetch).mockResolvedValue(json({ count: 42 }, 200));
