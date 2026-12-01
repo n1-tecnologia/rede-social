@@ -2469,17 +2469,17 @@ Plans:
 **Goal:** A member taps a magnifier in the app header, beside the notification bell, opens a search page, types a term and gets the posts whose text contains it, in the same card the feed uses. The search is accent- and case-insensitive (`goncal` finds `Gonçalves`, `MUNOZ` finds `Muñoz`), the same way the member directory already searches names. A member only ever finds posts the feed already lets them read.
 **Scope**: Post-MVP, additive. Requested on 2026-12-01 from the owner's words ("uma lupa de busca ali junto com o header de notificações", "vai buscar nos títulos, subtítulos, basicamente nas partes textuais dos posts"). It is the "magnifier search" that Phases 12.6 and 12.7 left deferred as "its own phase, scope undecided"; the owner decided its scope on 2026-12-01. Decided 2026-12-01 (to be recorded as D-NN in `12.8-CONTEXT.md`): (1) a post has no title or subtitle (D-51: one post model, no `title`), so the searchable text is the post's legend (`feed_posts.caption`) ONLY; the link preview's title and description, the comments and the author's name were offered and left out; (2) the magnifier opens its own search page (field on top, post cards below, a back button), not a field inside the header; (3) the results obey the feed's read rules unchanged (audience `tenant`/`followers`/`community`, locked communities, `social` module off, unfinished video, blocked authors, tenant isolation), so search can never show a post the feed would hide. The magnifier is a registry `topbar` slot beside the bell. Still deferred and not part of this phase: profile tabs (reels grid), view counters, the banner, students opening only the owner's profile, Editar / Compartilhar / Contato.
 **Depends on:** Phase 12.7 (order only; the data it reads is the feed module's posts and read gates from Phases 4, 5, 9, 10 and 11, and `member_profiles_search` from Phase 3 is the accent-insensitive trigram pattern to reuse)
-**Requirements**: SRCH-01..SRCH-34 (new `### Post search by the header lupa (Phase 12.8)` group added by Phase 12.8 planning, 2026-12-01)
-**UI hint**: yes - the lupa slot in the header (with the dense bar ladder that keeps a fifth slot usable at 320 px), the `/busca` page in all its states and the term highlight are new designed surfaces behind sketch gate 029 (the owner writes the approval line; executors never do).
-**Success Criteria** (what must be TRUE; decisions in `12.8-CONTEXT.md` (D-926..D-943), the design contract in `12.8-UI-SPEC.md`):
+**Requirements**: SRCH-01..SRCH-35 (new `### Post search by the header lupa (Phase 12.8)` group added by Phase 12.8 planning, 2026-12-01; SRCH-35, the "Menu do app" editor, added the same day after sketch 029)
+**UI hint**: yes - the lupa slot in the header (with the dense bar ladder that keeps a fifth slot usable at 320 px), the `/busca` page in all its states, the term highlight and the lupa as an item of the "Menu do app" editor are new designed surfaces behind sketch gate 029 (the owner writes the approval line; executors never do; sketch 029 carries his provisional approval since 2026-12-01).
+**Success Criteria** (what must be TRUE; decisions in `12.8-CONTEXT.md` (D-926..D-945), the design contract in `12.8-UI-SPEC.md`):
 
   1. A member taps the magnifier in the header right before the bell and lands on a page with a focused field and one hint line; from three typed characters the page lists, without leaving, the posts whose legend contains the term, newest first, each in the feed's own card with the found word marked (also when the match falls beyond the card's first 100 characters); one or two characters show only the hint; nothing is suggested, remembered or listed as recent, and the term lives in the URL so Voltar from a post returns to the same results.
   2. The match is case- and accent-insensitive and literal over the legend only (`goncal` finds `Gonçalves`, `MUNOZ` finds `Muñoz`, a typed `%`, `_` or backslash means itself), a post with no text never matches, and a term of fewer than 3 or more than 80 characters is refused by the API before any read.
   3. The search never returns a post the post page would refuse that viewer (a locked community, a blocked author, a followers-only post of a stranger, another person's unfinished video, a deleted post), a moderator finds only what Explorar already shows them, no page, count or cursor reveals that a hidden post exists, and another tenant's posts are never found, proven by cross-tenant negatives beside positive controls in pgTAP and over HTTP.
-  4. The lupa sits immediately before the bell for every role that sees the feed, is absent when `feed` is off and in the platform shell, can be moved or hidden by the administrator's phone layout, and the header still fits with a fifth slot (home link at 48 px or more, every target 44 px) through a dense ladder that leaves a bar of four or fewer slots exactly as it is.
+  4. The lupa sits immediately before the bell for every role that sees the feed (the default phone top row is Lupa, Notificações and Suporte, three slots), is absent when `feed` is off and in the platform shell, can be moved or hidden by the administrator's phone layout, and the "Menu do app" editor lists it as an ordinary item that starts at the top and counts toward the two top places, opening a menu saved before this phase (two top items, no lupa) without a refused Save; the header still fits with a fifth slot, which only such a saved menu produces (home link at 48 px or more, every target 44 px), through a dense ladder that leaves a bar of four or fewer slots exactly as it is.
   5. A page of results costs one statement against the feed tables with no index and no migration, the application never writes the term to a log, and the release is expand-only and ordered (web first, then API and worker, because the lupa travels in the API's bootstrap) with every proof only the owner can run (the hosted statement plan and volume, the request-log check, the real-phone walk, the sketch approval) a pending row of his ledger.
 
-**Plans:** 0/12 plans executed
+**Plans:** 0/13 plans executed
 
 Plans:
 
@@ -2525,15 +2525,19 @@ Plans:
 
 **Wave 11** *(blocked on Wave 10 completion)*
 
-- [ ] 12.8-11-PLAN.md — The Playwright spec on a phone viewport, the shell spec's slot lists and the affected-map entry (gated)
+- [ ] 12.8-11-PLAN.md — The Playwright spec on a phone viewport, the shell spec's slot lists and the five-slot bar of a saved legacy-shaped menu, and the affected-map entry (gated)
 
 **Wave 12** *(blocked on Wave 11 completion)*
 
-- [ ] 12.8-12-PLAN.md — Release notes in `docs/DEPLOY.md` (web before API, no migration, the revisit trigger and the request-log check), the owner's ledger `12.8-MANUAL-PROOFS.md`, the api-coverage line and the phase exit gate
+- [ ] 12.8-12-PLAN.md — The "Menu do app" editor knows the lupa: `unnamedTopKeys`, the page's split into named and unnamed keys, the unnamed row and preview chip, so a menu saved before the phase opens at 2 of 2 and saves with no refused Save (gated)
+
+**Wave 13** *(blocked on Wave 12 completion)*
+
+- [ ] 12.8-13-PLAN.md — Release notes in `docs/DEPLOY.md` (web before API, no migration, the revisit trigger, the request-log check and the menu saved before the release), the owner's ledger `12.8-MANUAL-PROOFS.md`, the api-coverage line and the phase exit gate
 
 **Cross-cutting constraints:**
 
-- Precondition for every task of plans 07, 08, 09, 10 and 11 (D-33, D-365, D-417): `grep -q '^approved: true' .planning/sketches/029-phase-12.8-designed-screens/README.md` succeeds; if it does not, the executor stops and reports `blocked: sketch 029 not approved`; the guard is the first clause of each task's verify command; the API plans 01 to 05 and the web data layer 06 never wait for it
+- Precondition for every task of plans 07, 08, 09, 10, 11 and 12 (D-33, D-365, D-417): `grep -q '^approved: true' .planning/sketches/029-phase-12.8-designed-screens/README.md` succeeds; if it does not, the executor stops and reports `blocked: sketch 029 not approved`; the guard is the first clause of each task's verify command; the API plans 01 to 05 and the web data layer 06 never wait for it
 - Nothing is pushed, deployed, applied to a hosted project or run against production by an agent; every `supabase` command carries `--local`; this phase creates no migration (D-930 as amended)
 
 ### Phase 13: App nativo iOS e Android por tenant (white-label)
