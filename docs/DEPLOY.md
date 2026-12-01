@@ -6354,6 +6354,230 @@ the API and worker step, and do the old-web check below between the web and API 
 
 See the ledger named at the top. A row becomes `passed` only with the evidence you paste and your own date.
 
+## Phase 12.8 release (post search)
+
+**Every step below is run by the developer, by hand, in this order.** No plan has run any of them: nothing of
+Phase 12.8 has been pushed, deployed or applied to a hosted project, and no agent touches homolog or production. No
+command here prints a secret. **There is no migration in this release** (decision D-930 as amended on 2026-12-01: no
+index, no column, no function, no policy; the search is one more predicate on the feed's own read). Phase 12.8 ships ON
+TOP of the Phase 12.7 release (pinned profile posts), the Phase 12.6 release (profile post grid) and every release
+above them, and none of those is required to be live first for this phase's own steps to be safe: this section adds
+nothing to `supabase/migrations`, so the migration steps of those releases are neither repeated nor reordered here.
+**The order of this release is web first, then API and worker** (D-939, requirement SRCH-32): the lupa's entry in the
+top bar travels in the API's `GET /v1/me/bootstrap`, so the API is the step that makes the lupa appear (see "Order").
+The proofs only the owner can run (the bar at five slots on a real phone, the legacy-menu open-and-save on a real admin
+session, the keyboard, VoiceOver and TalkBack, the highlight under every brand preset, the hosted volume, plan and
+request logs, the collation probe, the single-spec Playwright run, the sketch 029 approval record, every hosted release
+step and the first-day checks, and the full `pnpm verify`) are in the ledger
+`.planning/phases/12.8-busca-de-publicacoes-pela-lupa-do-header/12.8-MANUAL-PROOFS.md`; it ships with every row
+`pending`, and a row becomes `passed` only with the evidence you paste and your own date.
+
+**Nothing changes on screen until both steps are live.** The web alone draws no lupa (the bootstrap carries no entry
+for it yet), and the API alone is the forbidden window (see "What each window does"). Once both are live, every member
+of a tenant with `feed` on sees a magnifier before the bell in the top bar, opens `/busca`, types at least three
+letters and finds the organization's, the communities' and (with `social` on) the members' posts the member may already
+read, newest first, with the found word marked.
+
+**The design gate.** Every web plan of this phase (plans 07 to 12) refused to run until sketch 029
+(`.planning/sketches/029-phase-12.8-designed-screens/`) carried `approved: true`. No plan of this phase wrote that line
+and none touched `.planning/sketches/`: it was written by Claude on your explicit instruction of 2026-12-01, after you
+saw the sketch (`approval_kind: provisional`, as sketch 028 of Phase 12.7). It is not a hands-on approval of the
+shipped screens, and the ledger holds your record of it (see "Manual proofs").
+
+### What ships
+
+- **No migration, no index, no new object in any database.** The central project holds no `feed_posts` table and is not
+  touched either. The check is local and read-only. This prints nothing (75120288 is the first commit of the phase):
+  `git log --diff-filter=ACMR --name-only --format= 75120288..HEAD -- supabase/migrations`; so does
+  `git status --porcelain -- supabase/migrations`; and `pnpm db:generate` and `pnpm db:generate:central` print
+  `No schema changes`. The expand-only grep of the earlier sections has no file to read. The API image is REBUILT like any API
+  release (the manifest baked into it is unchanged, but the deployed code is not), so the API step is a new image, not a
+  re-run of the previous one.
+- **The web.** The route `/busca` (module-gated by `feed`: the not-found screen when the module is off), its field with
+  the 300 ms pause and Enter, the hint under three letters, the skeleton, the status line a screen reader hears, the
+  empty and error cards, and the results drawn with the feed's own cards, the found word marked and a match beyond the
+  100-character cut shown as a window; the lupa glyph in the top bar's icon map and the dense bar ladder (five or more
+  slots only; a bar of four or fewer slots keeps today's classes byte for byte); the catalog strings `feed.nav` and
+  `feed.search.*`; and the **"Menu do app" editor that knows the lupa** (D-945, plan 12.8-12). The editor change is in
+  the web alone: it needs nothing from the API, it changes no contract, no server rule, no `phoneChrome` and no branding
+  route (`git diff --name-only 75120288..HEAD -- packages/contracts/src/branding.ts apps/api/src/routes/admin/branding.ts`
+  prints nothing). The lupa row appears in the editor only once the API's bootstrap carries the `feed` slot, so a web
+  ahead of the API shows the editor exactly as it was. **A tenant whose phone menu was saved before this release** (it
+  names at most two top items and not the lupa) opens the editor at "Topo do app · 2 de 2 itens extras" with the lupa
+  UNNAMED: no place pressed, a note under its row ("Aparece no topo até você escolher um lugar."), Save disabled until
+  the administrator changes something. Nothing is written for the lupa until they press one of its three places
+  ("Topo", "Barra", "Oculto"); the saved menu never sends a third top item, so the server's rule of two is never
+  refused. Meanwhile the lupa keeps its own place at the top after the named items, so the phone draws FIVE top slots
+  through the dense ladder.
+- **The API and the worker (one image, deployed together).** All of it on the project's own API with no new third-party
+  service, package, credential or environment variable:
+  - `GET /v1/feed?q=<term>`: one more optional query key of the existing list route. A term of 3 to 80 characters
+    (folded length) returns the posts whose legend contains it, ignoring case and accents, in the feed's own page shape
+    with the feed's own cursor, under exactly the post page's gate (the viewer's blocks, locked communities, followers
+    posts, unfinished videos of other people, deleted posts and communities, the module flags), as ONE ids-first
+    statement with a 5 s statement timeout. A term under 3 or over 80 characters is a 400 before any read, and `q` with
+    `communityId`, `media`, `scope` or `authorId` is a 400 `search_conflict`. The application never logs the term.
+  - The `feed` module declares one `topbar` navigation entry (Buscar, glyph `search`, `/busca`, order 8, no badge): it
+    reaches the web only through `GET /v1/me/bootstrap`, between Loja and Notificações, for every role that sees the
+    feed, and it is absent with `feed` off and in the platform shell.
+  The worker has no source change of its own in this phase; it is rebuilt from the same image build so the two never
+  differ. The API change is additive: `q` is an optional key and no existing response gains or loses a key.
+
+### Read-only checks on EVERY hosted project (run before anything else)
+
+Run these on each hosted tenant project, **including the one that holds several tenants (project 0)**, in the Supabase
+SQL editor or with `psql` and a read-only role. They only read; none prints a secret, and none of them goes in the
+ledger with a project reference, a tenant name, a member's e-mail or an author's id (say "tenant 1", "project 0").
+
+```sql
+-- A. How big is the table the search walks, and how prolific is the busiest author? (the check D of the Phase 12.7
+--    notes; the volume is the number the 500 ms trigger below is read against)
+select (select count(*) from public.feed_posts) as feed_posts_rows,
+       (select max(n) from (select count(*) as n from public.feed_posts
+                             where deleted_at is null group by tenant_id, author_user_id) t) as largest_author_posts;
+-- B. Are the statistics the planner will use fresh? (a null or old date is what to look at)
+select relname, last_analyze, last_autoanalyze from pg_stat_user_tables
+ where schemaname = 'public' and relname in ('feed_posts', 'memberships', 'member_profiles') order by relname;
+-- C. The collation probe (research Assumption A1). On a project whose database is not en_US.UTF-8 (a customer-owned
+--    project, Phase 09.4) lower() may not fold a capital accented letter, and a search for "acao" would then miss
+--    "AÇÃO". Expected: cao. Anything else is a finding for the ledger.
+select app.imm_unaccent(lower('ÇÃO'));
+```
+
+**D. The statement plan in the tenant lane (a rare and a dense term, on the largest project).** The plan that matters is
+the plan under row-level security, so run it INSIDE a transaction, with the role and the claims the tenant lane sets
+(read them from `packages/core/db/tenant-tx.ts`: `select set_config('request.jwt.claims', <claims>, true)` and
+`set local role authenticated`; the owner role bypasses row-level security and would show a different plan). Use the
+statement text that `supabase/tests/245-feed-search.sql` builds in `pg_temp.search_sql` (the hand copy of what `feedPage`
+builds for the search, every parameter written as the literal it carries), once with a term only a handful of posts
+hold and once with a very common word of the tenant:
+
+```sql
+begin;
+select set_config('request.jwt.claims',
+  '{"sub":"<a member uuid of that tenant>","role":"authenticated","tenant_id":"<that tenant uuid>","tenant_role":"member"}',
+  true);
+set local role authenticated;
+set local statement_timeout = '5s';
+explain (analyze, buffers) <the search statement for the term>;
+rollback;
+```
+
+Paste only the plan lines (the node types, the index names, the row counts and the times), never the term, the uuids
+or a caption. Read the execution time of the rare term against the trigger of "The revisit trigger" below.
+
+**E. The request logs (D-943).** See "After the release: first-day checks".
+
+### Order
+
+1. **Web** first, once the build of the commit is live (check it in Vercel). It is safe against the API that has not
+   shipped yet.
+2. **API and worker** second, together, from the same REBUILT image build, once the new web is live.
+
+There is no migration step. Why this order: the lupa's entry in the top bar is a navigation entry of the `feed` module
+that the API's `GET /v1/me/bootstrap` carries to the web. An API that ships BEFORE the web shows a lupa whose glyph the
+old web does not know (it falls back to the neutral `LayoutGrid`) and whose link opens `/busca`, a route the old web
+does not have, so every member who taps it lands on a 404. The new web ahead of the old API is safe: no lupa is drawn
+(the bootstrap has no entry), and a hand-typed `/busca?q=` is answered 400 by the old API (its strict query does not
+know `q`) and drawn as the hint, never an error.
+
+**How this maps onto the shipped pipeline.** One push to `master` starts the Vercel production build of the web and the
+API workflow (`.github/workflows/deploy-api.yml`) side by side; the workflow, once it passes `checks` and the single
+`production` approval, runs the (empty) migration steps, then the API, then the worker. **Web before the API is NOT
+guaranteed by the pipeline**: it holds only if you wait to give the `production` approval until the Vercel production
+deployment of that same commit is live. Approving early opens window 2 below for every member of every tenant with
+`feed` on. Between the two steps, do the old-API check of the smoke list.
+
+### What each window does
+
+| Window | What happens | Failing part |
+|--------|--------------|--------------|
+| Window 1: the web alone (the planned window) | No lupa is drawn (the bootstrap has no entry for it), the "Menu do app" editor lists no lupa row and behaves as before, and the route `/busca` exists: a hand-typed or bookmarked link shows the hint (the old API answers 400 to `q` and the loader maps that to the hint). Nothing errors. | None visible. The lupa is simply not there until the API step is done. |
+| Window 2: the API alone ahead of the web (the window this order forbids) | The bootstrap carries the lupa, the old web draws it with the fallback glyph and opens a 404; and the old "Menu do app" editor, which does not know the lupa, opens a menu saved before this release at three top items ("3 de 2") whose first Save the server refuses. | Every member's lupa tap (404) and every administrator's first Save of the menu editor. **Never put the API before the web.** |
+| Window 3: both live | The lupa appears for every tenant with `feed` on, before the bell; the platform panel's preview draws none; the editor lists the lupa row. | None. |
+| Window 4: the API rolled back while the web stays | The lupa disappears (no bootstrap entry), the editor lists no lupa row, and a typed link shows the hint. Every saved menu keeps its stored keys. | None visible. |
+| Window 5: the web rolled back while the API still serves the nav entry (forbidden) | Re-opens window 2: the old web draws a lupa that opens a 404, and the old editor meets a legacy menu it cannot save. | Roll the API back FIRST, then the web (see "Rollback limit"). |
+
+### Per-tenant effect
+
+- **With `feed` off** a tenant has no lupa (the bootstrap has no entry) and `/busca` is the not-found screen.
+- **With `social` off** the lupa and the page stay, and only the organization's posts and the posts of communities the
+  member may open are found; no member's followers-only post is ever found.
+- **The platform shell** (the `super_admin` panel) has no lupa and no `/busca`.
+- **A tenant whose phone menu was saved before this release** gets the lupa in its own default place at the top, after
+  the named top items, outside the count of two. When two top items are named, the phone draws five top slots through
+  the dense ladder (the home link keeps 48 px or more and every slot 44 px at 320 to 430 px, by the classes; the pixels
+  are a ledger row). The administrator chooses a place for it, at their own pace, in the editor (see "What ships").
+- **A top row of six or more slots is unreachable.** The editor and the server allow at most two named top items, so
+  the largest bar is two named items plus the unnamed lupa plus the two counters (the bell and Suporte), which is five.
+  The owner's acceptance of 2026-12-01 of such a bar is therefore moot (D-945): these notes record no acceptance and the
+  editor shows no warning.
+- **A tenant with no saved menu** has the lupa at the top by default: three slots (the lupa, Notificações and Suporte),
+  with today's classes.
+- **The first day:** on release day a member sees nothing until BOTH steps are live; then the magnifier appears beside
+  the bell. The first searches are the proofs in the ledger (the statement plan and the request logs on a real project,
+  the keyboard on a real phone).
+
+### Rollback limit
+
+- **There is no migration to roll back, and none is described here.** Nothing of this phase is stored: no column, no
+  index, no row, no key written by a member's search, and an administrator's saved "Menu do app" keeps exactly the keys
+  it had unless they press a place for the lupa themselves.
+- **The rule is to roll forward.** A fix goes out as a new web or API revision in the same order (web, then API and
+  worker).
+- **Rolling the API back** (to the Phase 12.7 image, after the web is live) is safe for the new web: the lupa disappears
+  and a typed link shows the hint.
+- **Rolling the WEB back while the API serves the nav entry re-opens window 2**, so the API is rolled back first, then
+  the web. Never the web alone.
+
+### The revisit trigger (decision D-930, as amended on 2026-12-01)
+
+This phase ships with no index, because inside the tenant lane the planner cannot use a trigram index on the legend
+(row-level security plus the leakproof rules turn it into a filtered walk of the tenant's posts), so an index would cost
+every write and speed nothing; the pgTAP file `245-feed-search.sql` pins that choice and asserts no index on purpose.
+**Trigger:** if a rare term takes more than about 500 ms at the 95th percentile on a hosted project (about 250,000 posts
+in one tenant, query A above), open its own phase with a security review of an option-B definer function. The cost was
+measured locally at about 2 microseconds per post of the searching tenant, on a laptop container, extrapolated linearly
+and not measured on a hosted project (research Assumptions A5 and A8), so the 500 ms figure and the 250,000 posts are
+the right order of magnitude to confirm with the plan and time of check D, not a promise. Until then a statement timeout
+of 5 s bounds a dense term, and no rate limiter was added (Assumption A6).
+
+### After the release: first-day checks (read-only)
+
+1. **Volume and plan.** Run queries A and B, then check D on the largest project, for a rare and a dense term; paste the
+   plan lines and the times against the 500 ms trigger.
+2. **The collation probe** (query C) on every customer-owned project.
+3. **The request logs (D-943, an accepted residual).** The application itself never logs the term or any legend (it logs
+   shapes only), but the term travels in the query string of `GET /v1/feed` and in the page's own `/busca?q=` URL, so the
+   request log of Cloud Run and the request log of Vercel may hold it. The owner accepted this residual on 2026-12-01.
+   The first-day check: perform ONE search, read ONE Cloud Run request entry and ONE Vercel request entry for it, and
+   note whether the term appears (shapes only: "appears" or "does not appear" per platform, never the term, never a
+   member's data).
+4. **The first real search** by a real member on a real project: the lupa before the bell, a found post with the word
+   marked, and no error screen.
+
+### Smoke checks (on the homolog host once it serves this release)
+
+In the app, on a homolog tenant with `feed`, `social` and `communities` on, a member who wrote a post with a known
+word, a second tenant with `feed` off, and the administrator, on a phone and on a desktop browser (the real-device walks
+are ledger rows). Do the old-API check between the web and API steps:
+
+- **Between the web step and the API step (the old-API check):** no lupa is drawn for anybody, the "Menu do app" editor
+  shows no lupa row, and `/busca?q=<a word>` typed by hand shows the hint (a sentence about typing at least three
+  letters), never an error.
+- After the API step: the lupa sits immediately before the bell; opening it focuses an empty field; typing a word of the
+  known post finds the post with the word marked; typing two letters shows the hint; a word nobody wrote shows the
+  empty card with the word in it; Voltar from a post returns to the same results.
+- In the tenant with `feed` off: no lupa, and `/busca` is the not-found screen.
+- As the administrator of a tenant whose phone menu was saved before this release: the editor opens at "Topo do app · 2
+  de 2 itens extras" with the lupa row and its note, Save disabled; the phone still draws five top slots.
+- Open Início and Explorar: the order, the cards and the menus are unchanged.
+
+### Manual proofs (hosted)
+
+See the ledger named at the top. A row becomes `passed` only with the evidence you paste and your own date. It names
+sketch 029's approval record (written on your instruction, provisional) as a row of its own.
+
 ## Event schedule (quick 261007-n1g)
 
 The event "Cronograma" (the programme typed in step 2 of the event form) moves out of the event
