@@ -16,6 +16,7 @@ import {
 import { recordModerationAction } from '@rede-social/core/server/moderation/log';
 import { moduleFlags } from '@rede-social/core/server/modules/flags-cache';
 import { decodeCursor, encodeCursor } from '@rede-social/core/server/paging';
+import { likeEscape } from '@rede-social/core/server/profiles/search';
 import {
   memberCommunityPostLimiter,
   safetyLimiterKey,
@@ -55,6 +56,8 @@ import {
   FEED_UNFURL_QUEUE,
   FEED_VIDEO_COMMUNITIES_CAP,
   firstUrlIn,
+  normaliseSearchTerm,
+  searchTermIssue,
 } from '../contracts/index';
 import { feedPosts } from '../db/schema';
 import { embedUrlFor } from './embed-url';
@@ -584,7 +587,7 @@ async function feedPage(
   ctx: RequestContext,
   query: FeedQuery,
   predicate: ReturnType<typeof sql>,
-  options: { sampleOnly?: boolean; canModerate?: boolean } = {},
+  options: { sampleOnly?: boolean; canModerate?: boolean; idsFirst?: boolean } = {},
 ): Promise<FeedPage> {
   // 08.2 (D-354, D-356, RESEARCH Pitfall 4): a community LOCKED for the caller reads exactly ONE row,
   // with NO over-fetch. RLS admits only its newest post, so a `limit 2` would walk every other post of
@@ -595,18 +598,49 @@ async function feedPage(
   const afterAt = after?.n ?? null;
   const afterId = after?.id ?? null;
 
-  const rows = await withTenantTx(ctx, (tx) =>
-    tx.execute<FeedRow>(sql`
+  const keyset = sql`and (
+           ${afterAt}::timestamptz is null
+           or (p.created_at, p.id) < (${afterAt}::timestamptz, ${afterId}::uuid)
+         )`;
+
+  const rows = options.idsFirst
+    ? await withTenantTx(ctx, async (tx) => {
+        // 12.8 (D-930, research Assumption A6): the bound for a dense term. A statement that matches no feed table, so
+        // the statement budget of the page is untouched; the setting dies with the transaction (`set local`).
+        await tx.execute(sql`set local statement_timeout = '5s'`);
+        // 12.8 (D-932, research Pattern 2): IDS FIRST. The filtered, ordered, limited id set is materialised before the
+        // projection (the likes, the link preview and the media aggregate) is paid for, so a common term costs the
+        // projection of `limit + 1` rows and never of every match. The CTE carries EXACTLY the row-filtering joins of the
+        // projection (memberships `ms`, member_profiles `mp`, communities `c`), so its id set equals the flat statement's
+        // and the moderator branch of `memberPostVisible` finds its `ms` alias. The outer `order by` repeats the inner
+        // one so the rows come back in the CTE's order. ONE statement against the feed tables, whatever the page.
+        return tx.execute<FeedRow>(sql`
+          with page as materialized (
+            select p.id, p.created_at
+              from feed_posts p
+              join memberships ms on ms.user_id = p.author_user_id
+              join member_profiles mp on mp.membership_id = ms.id
+              left join public.communities c
+                     on c.id = p.community_id and c.tenant_id = p.tenant_id
+             where ${PAGE_BASE}
+               ${predicate}
+               ${keyset}
+             order by p.created_at desc, p.id desc
+             limit ${limit + 1}
+          )
+          ${postProjection(ctx.userId)}
+          join page on page.id = p.id
+         order by p.created_at desc, p.id desc`);
+      })
+    : await withTenantTx(ctx, (tx) =>
+        tx.execute<FeedRow>(sql`
       ${postProjection(ctx.userId)}
        where ${PAGE_BASE}
          ${predicate}
-         and (
-           ${afterAt}::timestamptz is null
-           or (p.created_at, p.id) < (${afterAt}::timestamptz, ${afterId}::uuid)
-         )
+         ${keyset}
        order by p.created_at desc, p.id desc
        limit ${sampleOnly ? limit : limit + 1}`),
-  );
+      );
 
   // Over-fetch by one: `nextCursor` is non-null EXACTLY when another row exists, so the sentinel
   // never fires a "load more" that comes back empty.
@@ -916,6 +950,93 @@ export async function resolveAuthorGrid(
     throw new ApiError(403, 'FORBIDDEN', { access: FOLLOW_REQUIRED });
   }
   return { userId: target.user_id, isSelf };
+}
+
+/**
+ * 12.8 (D-926, D-927, D-928, D-930, SRCH-10, SRCH-11): the search's predicate, ONE fragment appended to `feedPage`'s base
+ * conditions (`PAGE_BASE`: a live post, a live community or none, an author the viewer did not block). It is composed ONLY
+ * of fragments the post page already uses, so a term can never reach a post `getPost` would refuse the same viewer:
+ *   - the community rule: `NOT_LOCKED` while `communities` is on (RLS admits a locked community's newest post as the
+ *     community page's sample, so RLS alone is not enough), else `p.community_id is null` (the feed's own D-74 rule);
+ *   - `memberPostVisible(canModerate, true)`, character for character `getPost`'s own clause;
+ *   - the video rule (decision A4 of the research, taken here): the author's OWN unfinished video stays findable by its
+ *     author (the post page and the author's grid serve it to its author), while every other viewer, a moderator
+ *     included, finds a video post only once its asset is ready (D-907, REELS-03);
+ *   - `p.caption <> ''`: a post with no legend can never match (D-926: the legend is the only text compared);
+ *   - a defence for a fold that shortens the term below three characters;
+ *   - the fold, `app.imm_unaccent(lower(x))` on BOTH sides in SQL (the API never folds), as a `like` whose `needle` is the
+ *     term passed through `likeEscape` and bound as ONE parameter, with the single backslash as the escape character, so a
+ *     percent sign, an underscore and a backslash typed by a member are literal.
+ * The term is a filter, never an authorisation: no privileged lane, no definer function, no policy bypass, and RLS stays the
+ * backstop in the same lane. There is no index, no column and no migration behind it (D-930, amended).
+ */
+function searchPredicate(a: {
+  viewerUserId: string;
+  canModerate: boolean;
+  communitiesEnabled: boolean;
+  needle: string;
+  term: string;
+}): ReturnType<typeof sql> {
+  return sql`${a.communitiesEnabled ? NOT_LOCKED : sql`and p.community_id is null`}
+         and ${memberPostVisible(a.canModerate, true)}
+         and (p.author_user_id = ${a.viewerUserId}::uuid or (true ${READY_OR_NOT_VIDEO}))
+         and p.caption <> ''
+         and length(app.imm_unaccent(lower(${a.term}::text))) >= 3
+         and app.imm_unaccent(lower(p.caption))
+             like '%' || app.imm_unaccent(lower(${a.needle}::text)) || '%' escape '\\'`;
+}
+
+/**
+ * `GET /v1/feed?q=` (12.8, SRCH-01, SRCH-03, SRCH-04; D-926 to D-932, D-943) — the posts whose legend contains the term,
+ * that THIS viewer may open, newest first, on the feed's own `(created_at, id)` keyset and opaque cursor, in ONE statement
+ * (the ids-first shape of `feedPage`). Never ranked: the response is the unchanged page, with no total, no score and no
+ * match position.
+ *
+ * The term is re-checked here (`searchTermIssue`) because the service is also reachable by callers that never pass the
+ * route validator. `communities` is read BEFORE the transaction (the one-connection rule) and `canModerate` is read by the
+ * route from `permissionsForRequest` before this transaction opens (T-08-08). No `social.participate` is asked (D-940):
+ * every role that sees the feed can search.
+ */
+export async function listSearch(
+  ctx: RequestContext,
+  query: FeedQuery,
+  opts: { canModerate: boolean },
+): Promise<FeedPage> {
+  const issue = searchTermIssue(query.q ?? '');
+  if (issue !== null) {
+    throw new ApiError(400, 'VALIDATION_FAILED', { issues: [{ path: 'q', message: issue }] });
+  }
+  const communitiesEnabled = await moduleFlags.isEnabled(ctx, 'communities');
+  const term = normaliseSearchTerm(query.q ?? '');
+  const predicate = searchPredicate({
+    viewerUserId: ctx.userId,
+    canModerate: opts.canModerate,
+    communitiesEnabled,
+    needle: likeEscape(term),
+    term,
+  });
+  const page = await feedPage(ctx, query, predicate, {
+    idsFirst: true,
+    canModerate: opts.canModerate,
+  });
+
+  // The SHAPE of the read: ids, counts and booleans. NEVER the term, the folded term or a caption (D-943, T-04-05).
+  log.info(
+    {
+      event: 'feed.search',
+      tenantId: ctx.tenantId,
+      userId: ctx.userId,
+      requestId: ctx.requestId,
+      limit: query.limit,
+      returned: page.items.length,
+      hasNext: page.nextCursor !== null,
+      hasQuery: true,
+      canModerate: opts.canModerate,
+    },
+    'feed searched',
+  );
+
+  return page;
 }
 
 /**

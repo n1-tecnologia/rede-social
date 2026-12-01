@@ -42,6 +42,7 @@ import {
   listCommunityFeed,
   listFeed,
   listReplies,
+  listSearch,
   listVideoCommunities,
   setPostPinned,
   softDeletePost,
@@ -509,6 +510,29 @@ export const feedRoutes = feed
   .openapi(listRoute, async (c) => {
     const query = c.req.valid('query');
     const ctx = c.get('ctx');
+    if (query.q !== undefined) {
+      // 12.8 (SRCH-02, D-927): the term is a FILTER, never an authorisation, and it names no community, no Reels narrowing,
+      // no Explorar audience and no author: the pair is a client bug, answered at the boundary with the closed code before
+      // any feed table is read. This is the FIRST branch, so a combined request is refused identically wherever the other
+      // key points. The check keys on the PRESENCE of the other key, never on its value.
+      if (
+        query.communityId !== undefined ||
+        query.media !== undefined ||
+        query.scope !== undefined ||
+        query.authorId !== undefined
+      ) {
+        throw new ApiError(400, 'VALIDATION_FAILED', {
+          issues: [{ path: 'q', message: 'search_conflict' }],
+        });
+      }
+      // Read once, BEFORE the service opens its transaction (T-08-08). No `social.participate` is asked (D-940): every
+      // role that sees the feed can search, a support user included.
+      const granted = await permissionsForRequest(ctx);
+      return c.json(
+        await listSearch(ctx, query, { canModerate: granted.includes('moderation.manage') }),
+        200,
+      );
+    }
     if (query.authorId !== undefined) {
       // 12.6 (GRID-02, D-898): the author filter is a FILTER, never an authorisation, and it names no community,
       // no Reels narrowing and no Explorar audience: the pair is a client bug, answered at the boundary with the

@@ -79,7 +79,39 @@ export const FEED_AUDIENCES = ['tenant', 'followers', 'community'] as const;
 export type FeedAudience = (typeof FEED_AUDIENCES)[number];
 
 /**
- * `GET /v1/feed?limit=&cursor=&communityId=&media=&scope=&authorId=`. `.strict()`: an unknown query key fails loudly (the
+ * 12.8 (SRCH-12, SRCH-17, D-931): the bounds of a search term, in ONE place so the API, the web field and the highlight
+ * agree. The minimum counts what is left after the accents are folded away (`foldedLength`), in code points; the maximum
+ * counts UTF-16 units, the unit of an HTML `maxLength`.
+ */
+export const FEED_SEARCH_MIN_CHARS = 3;
+export const FEED_SEARCH_MAX_CHARS = 80;
+
+/** The closed vocabulary of the term's own refusals (the route adds `search_conflict` for a forbidden pair). */
+export type FeedSearchIssue = 'q_too_short' | 'q_too_long';
+
+/** Trim, then collapse every whitespace run to one space. No truncation: the bounds refuse, they never cut. */
+export function normaliseSearchTerm(raw: string): string {
+  return raw.trim().replace(/\s+/g, ' ');
+}
+
+/**
+ * The number of code points of `term` after NFD with every Unicode mark removed: `Gonçalves` is 9, a decomposed `e` plus an
+ * acute accent is 1, three combining marks alone are 0. A pure function of the string (no state, no locale).
+ */
+export function foldedLength(term: string): number {
+  return Array.from(term.normalize('NFD').replace(/\p{M}/gu, '')).length;
+}
+
+/** The refusal a raw term earns, or null. Pure: concurrent identical requests always receive the same answer. */
+export function searchTermIssue(raw: string): FeedSearchIssue | null {
+  const term = normaliseSearchTerm(raw);
+  if (term.length > FEED_SEARCH_MAX_CHARS) return 'q_too_long';
+  if (foldedLength(term) < FEED_SEARCH_MIN_CHARS) return 'q_too_short';
+  return null;
+}
+
+/**
+ * `GET /v1/feed?limit=&cursor=&communityId=&media=&scope=&authorId=&q=`. `.strict()`: an unknown query key fails loudly (the
  * 03-03 rule).
  *
  * **`communityId` is a FILTER, never an authorisation.** Present, the page is that community's own
@@ -110,6 +142,15 @@ export type FeedAudience = (typeof FEED_AUDIENCES)[number];
  * post is read (a stranger gets the closed `follow_required` refusal, a staff id or another tenant's id
  * the bare 404), never by the id. It cannot be combined with `communityId`, `media` or `scope` (400
  * `VALIDATION_FAILED`, `author_conflict`).
+ *
+ * **`q` is a FILTER too, never an authorisation (12.8, D-926, D-927).** Present, the page is the posts whose LEGEND
+ * (`feed_posts.caption`, and nothing else) contains the term, ignoring case and accents, that THIS viewer may open on the
+ * post page, newest first, on the same projection, the same `(created_at, id)` keyset and the same opaque cursor. The term
+ * is 3 to 80 characters after trimming (`FEED_SEARCH_MIN_CHARS`, `FEED_SEARCH_MAX_CHARS`, `searchTermIssue`); anything else
+ * is a 400 `VALIDATION_FAILED` whose issue is `{ path: 'q', message: 'q_too_short' | 'q_too_long' }`, raised before any
+ * statement runs. It combines with `limit` and `cursor` only (a cursor is a position, not bound to a term); with
+ * `communityId`, `media`, `scope` or `authorId` the ROUTE answers 400 `search_conflict`. No `.transform`: the OpenAPI
+ * document must stay representable, so the service normalises the same string again.
  */
 export const feedQuerySchema = z
   .object({
@@ -119,6 +160,13 @@ export const feedQuerySchema = z
     media: z.enum(['video']).optional(),
     scope: z.enum(FEED_SCOPES).optional(),
     authorId: z.uuid().optional(),
+    q: z
+      .string()
+      .superRefine((raw, ctx) => {
+        const issue = searchTermIssue(raw);
+        if (issue !== null) ctx.addIssue({ code: 'custom', message: issue });
+      })
+      .optional(),
   })
   .strict();
 export type FeedQuery = z.infer<typeof feedQuerySchema>;
