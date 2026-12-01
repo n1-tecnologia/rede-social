@@ -2,18 +2,18 @@
 gsd_state_version: "1.0"
 current_phase: "12.8"
 current_phase_name: Busca de publicações pela lupa do header
-current_plan: 11
+current_plan: 12
 status: executing
-stopped_at: Completed 12.8-10-PLAN.md
-last_updated: "2026-12-01T22:41:12.086Z"
+stopped_at: Completed 12.8-11-PLAN.md
+last_updated: "2026-12-01T22:55:43.758Z"
 last_activity: 2026-12-01
 last_activity_desc: Phase 12.8 execution started
-state_head: 2f5192621649b04458b3ec51348e4b8c87016e95
+state_head: e354c41361af371d4c60a508c49b11e888b2857e
 progress:
   total_phases: 39
   completed_phases: 0
   total_plans: 572
-  completed_plans: 541
+  completed_plans: 542
   percent: 0
 ---
 
@@ -29,9 +29,9 @@ See: .planning/PROJECT.md (updated 2026-10-19)
 ## Current Position
 
 Phase: 12.8 (Busca de publicações pela lupa do header) — EXECUTING
-Current Plan: 11
+Current Plan: 12
 Total Plans in Phase: 13
-Plan: 11 of 13
+Plan: 12 of 13
 Status: Ready to execute
 Last activity: 2026-12-01 — Phase 12.8 execution started
 
@@ -440,6 +440,7 @@ Progress: [███████████████████░] 160/162
 | Phase 12.8 P08 | 7 min | 3 tasks | 9 files |
 | Phase 12.8 P09 | 4 min | 3 tasks | 6 files |
 | Phase 12.8 P10 | 10 min | 3 tasks | 8 files |
+| Phase 12.8 P11 | 11 min | 3 tasks | 4 files |
 
 ## Accumulated Context
 
@@ -1270,6 +1271,7 @@ Recent decisions affecting current work:
 - [Phase 12.8]: 12.8-09: SearchBar clear returns focus through an internal ref; EmptyState title takes break-words max-w-full; feed.nav + 16 feed.search strings pinned against the approved copy
 - [Phase 12.8]: 12.8-10: the first-read error card is drawn by SearchSurface, not through FeedList initialError, so a failed retry raises no toast and a second tap in flight is ignored — FeedList's retry goes through its refresh whose failure raises the generic toast; UI-D-933 and EDGE-SRCH-26 forbid both
 - [Phase 12.8]: 12.8-10: the settled status sentence is built on the server (busca/status.ts) and a page-one re-read returns it, so a retry or pull to refresh also moves the status line — the client composes no word; a screen reader would otherwise keep the failure sentence after a recovery
+- [Phase 12.8]: 12.8-11: the e2e of the lupa and /busca is written, listed, typechecked and registered but NOT run (Chromium 1223 installed, 1243 expected); every case is an owner ledger row for 12.8-13, none recorded as passed
 
 ### Pending Todos
 
@@ -1419,6 +1421,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-01T22:41:11.691Z
-Stopped at: Completed 12.8-10-PLAN.md
+Last session: 2026-12-01T22:55:43.373Z
+Stopped at: Completed 12.8-11-PLAN.md
 Resume file: None

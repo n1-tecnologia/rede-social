@@ -627,14 +627,14 @@ Added by Phase 12.8 planning (2026-12-01). A member taps a magnifier in the app 
 - [x] **SRCH-18**: a new web against an API that predates `q` treats the resulting 400 as the hint state, and an API with `q` against an older web changes no payload the old web parses *(release rule)*
 - [x] **SRCH-19**: the `feed` manifest declares `nav` with placement `topbar`, icon `search`, label "Buscar", href `/busca`, no badge and `order: 8`, so the bootstrap sort puts `feed` between `store` and `notifications` and the default phone top row is Lupa, Notificações, Suporte and the avatar (the Reels is a tab and the Loja a bottom-bar tab; where a tenant's phone menu draws them at the top the row reads Reels, Loja, Lupa, Notificações, Suporte) *(D-939, D-940)*
 - [x] **SRCH-20**: `ICONS` in `packages/core/ui/nav.ts` maps `search` to the lucide `Search` glyph (`iconFor('search')` is not the `LayoutGrid` fallback) *(D-939)*
-- [ ] **SRCH-21**: a top bar of three or four slots (the default, and the most the editor produces) keeps today's class strings byte for byte, and a bar of five or more, which only a phone menu saved before this phase that names two top items and not the lupa produces (six or more is unreachable), uses `px-2 min-[360px]:px-4` and `gap-0 min-[360px]:gap-1 min-[376px]:gap-2 min-[396px]:gap-3`, keeping every slot at 44 px and the home link at 48 px or more at 320, 360, 375, 390, 396 and 412 px, and the stale `TopBar` docblock about four slots is rewritten *(D-941, D-945)*
+- [x] **SRCH-21**: a top bar of three or four slots (the default, and the most the editor produces) keeps today's class strings byte for byte, and a bar of five or more, which only a phone menu saved before this phase that names two top items and not the lupa produces (six or more is unreachable), uses `px-2 min-[360px]:px-4` and `gap-0 min-[360px]:gap-1 min-[376px]:gap-2 min-[396px]:gap-3`, keeping every slot at 44 px and the home link at 48 px or more at 320, 360, 375, 390, 396 and 412 px, and the stale `TopBar` docblock about four slots is rewritten *(D-941, D-945)*
 - [ ] **SRCH-22**: the lupa is absent in the platform shell and when `feed` is off, is movable and hideable by the administrator's phone layout (a layout saved before this phase leaves it at its own default place at the top, after the named items), appears as "Buscar" in an area's menu, and every existing test that pinned the bootstrap order or the feed's lack of `nav` is updated *(D-940, D-929, D-939)*
-- [ ] **SRCH-23**: `/busca` is module-gated (`feed` not in `bootstrap.modules` makes `notFound()`), copies `/notificacoes`' frame, and reads the term from `?q=` on the server so a shared or restored link renders page one with results *(D-929, D-935)*
-- [ ] **SRCH-24**: a trimmed term under 3 code points writes no `q` and makes no API call and shows the hint line; a 300 ms debounce or Enter writes the trimmed term with `router.replace` *(D-931, D-936, D-937)*
-- [ ] **SRCH-25**: while a read is in flight the body shows the feed's card skeleton and never the previous term's cards; a load-more response for a term that is no longer on screen is discarded; the list is keyed by the term *(D-935, D-938)*
-- [ ] **SRCH-26**: zero results shows the empty card naming the term as React text; a failed first read shows the error card with a retry for the same term; a failed later page shows the inline retry line and keeps every card *(D-938)*
-- [ ] **SRCH-27**: the field autofocuses only when the URL has no `q`, the clear button returns focus to the field, Enter closes the keyboard on a coarse pointer, and `SearchBar`'s additive props leave `/membros` unchanged apart from the focus fix *(D-936)*
-- [ ] **SRCH-28**: the status line is written once per settled page one (never per keystroke), and results arriving never move focus *(D-936, D-938)*
+- [x] **SRCH-23**: `/busca` is module-gated (`feed` not in `bootstrap.modules` makes `notFound()`), copies `/notificacoes`' frame, and reads the term from `?q=` on the server so a shared or restored link renders page one with results *(D-929, D-935)*
+- [x] **SRCH-24**: a trimmed term under 3 code points writes no `q` and makes no API call and shows the hint line; a 300 ms debounce or Enter writes the trimmed term with `router.replace` *(D-931, D-936, D-937)*
+- [x] **SRCH-25**: while a read is in flight the body shows the feed's card skeleton and never the previous term's cards; a load-more response for a term that is no longer on screen is discarded; the list is keyed by the term *(D-935, D-938)*
+- [x] **SRCH-26**: zero results shows the empty card naming the term as React text; a failed first read shows the error card with a retry for the same term; a failed later page shows the inline retry line and keeps every card *(D-938)*
+- [x] **SRCH-27**: the field autofocuses only when the URL has no `q`, the clear button returns focus to the field, Enter closes the keyboard on a coarse pointer, and `SearchBar`'s additive props leave `/membros` unchanged apart from the focus fix *(D-936)*
+- [x] **SRCH-28**: the status line is written once per settled page one (never per keystroke), and results arriving never move focus *(D-936, D-938)*
 - [x] **SRCH-29**: `highlightRanges(caption, term)` folds per code point with an offset map, returns non-overlapping literal ranges, never builds a `RegExp` from the term, maps the typographic quotes to ASCII before folding, and returns no range without throwing for a term the database folds and the web does not *(D-934, D-942)*
 - [x] **SRCH-30**: `PostCaption` with a `highlight` draws `<mark>` pieces over escaped text, composes with `linkify` through an optional `renderText` hook (a link stays one `<a>`), shows the window rule for a first match ending after character 100, and without the prop renders byte-identically to today; a `<mark>` outside a link takes the ink `text-inherit` and inside a link the neutral `text-text`, and a URL cut at the end of the 100-character limit stays a link to the cut address while a cut at the start of the window is plain text, exactly as the feed delivers it today (pinned by a test, no rule of the feed changes); `linkify` without the hook is byte-identical for chat, comments and reels *(D-934, D-944)*
 - [x] **SRCH-31**: every string of the UI-SPEC Copywriting Contract is in `apps/web/messages/pt-BR/feed.json` (including `feed.nav`), none is a literal in TSX, and `apps/web/i18n/messages.test.ts` and `scripts/check-ui-literals.sh` pass *(D-937, D-938, PWA-03)*
@@ -1470,14 +1470,14 @@ Which phases cover which requirements. Updated during roadmap creation.
 | SRCH-18 | Phase 12.8 (plan 06) | Complete |
 | SRCH-19 | Phase 12.8 (plan 05) | Complete |
 | SRCH-20 | Phase 12.8 (plan 07) | Complete |
-| SRCH-21 | Phase 12.8 (plans 07, 11) | Pending |
+| SRCH-21 | Phase 12.8 (plans 07, 11) | Complete |
 | SRCH-22 | Phase 12.8 (plans 05, 07, 12) | Pending |
-| SRCH-23 | Phase 12.8 (plans 10, 11) | Pending |
-| SRCH-24 | Phase 12.8 (plans 06, 10, 11) | Pending |
-| SRCH-25 | Phase 12.8 (plans 10, 11) | Pending |
-| SRCH-26 | Phase 12.8 (plans 09, 10, 11) | Pending |
-| SRCH-27 | Phase 12.8 (plans 09, 10, 11) | Pending |
-| SRCH-28 | Phase 12.8 (plans 10, 11) | Pending |
+| SRCH-23 | Phase 12.8 (plans 10, 11) | Complete |
+| SRCH-24 | Phase 12.8 (plans 06, 10, 11) | Complete |
+| SRCH-25 | Phase 12.8 (plans 10, 11) | Complete |
+| SRCH-26 | Phase 12.8 (plans 09, 10, 11) | Complete |
+| SRCH-27 | Phase 12.8 (plans 09, 10, 11) | Complete |
+| SRCH-28 | Phase 12.8 (plans 10, 11) | Complete |
 | SRCH-29 | Phase 12.8 (plan 08) | Complete |
 | SRCH-30 | Phase 12.8 (plan 08) | Complete |
 | SRCH-31 | Phase 12.8 (plan 09) | Complete |
