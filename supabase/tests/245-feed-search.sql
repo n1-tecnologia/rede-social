@@ -54,7 +54,7 @@ begin;
 -- Fixture ids use the `24500000-0000-4000-8000-…` prefix, tenants `pgtap-feed-search` and `pgtap-feed-search-b`. Like its
 -- siblings, this file ROLLS BACK, so nothing here survives it, and the concurrent two-tenant case (EDGE-SRCH-09) is proven
 -- over HTTP in plan 12.8-04: here the two lanes run one after the other inside one transaction.
-select plan(88);
+select plan(110);
 
 -- ── fixture (as the migration role) ────────────────────────────────────────────────────────────
 select tests.tenant('pgtap-feed-search', 'Busca', '24500000-0000-4000-8000-000000000001');
@@ -331,6 +331,130 @@ select is(tests.fs_captions(current_setting('tests.q_three_backslash')), array[]
 select is(tests.fs_captions(current_setting('tests.q_marks')), array[]::text[],
   '1: a term of three combining marks returns ZERO rows, not every post (T-12.8-06)');
 reset role;
+
+
+-- ── 2. the plan pin of the real ids-first statement, on a volume fixture ─────────────────────────
+-- tenant A: 8,000 posts, three of every eight by the prolific author M1, the rest by M3, interleaved so M1's rows sit on
+-- every heap page. A third of M1's posts are `followers` and a tenth of ALL posts are `video` posts with no ready asset, so
+-- the visibility and the video clauses are real filters (the 09-04 and 12.6 lesson). A rare term (`rarexyzterm`) sits in one
+-- post of a hundred and a dense term (`densetermfoo`) in one of ten. Tenant B holds 10,000 posts, so a sequential scan would
+-- read other tenants' rows. M2 follows M1, so the statement returns rows in M2's lane. (The claims of block 1's last lane are
+-- cleared first: the member-update guard trigger reads them even as the owner.)
+select set_config('request.jwt.claims', '', true);
+insert into public.feed_posts (id, tenant_id, author_user_id, caption, visibility, media_kind, created_at)
+select ('245f0000-0000-4000-8000-' || lpad(to_hex(g), 12, '0'))::uuid,
+       '24500000-0000-4000-8000-000000000001',
+       case when g % 8 < 3 then '24500000-0000-4000-8000-000000000003'::uuid
+            else '24500000-0000-4000-8000-000000000005'::uuid end,
+       'volume ' || g
+         || case when g % 100 = 50 then ' rarexyzterm' else '' end
+         || case when g % 10 = 1 then ' densetermfoo' else '' end,
+       case when g % 8 < 3 and g % 3 = 0 then 'followers' else 'tenant' end,
+       case when g % 10 = 7 then 'video' else 'none' end,
+       now() - ((g + 20) || ' minutes')::interval
+  from generate_series(1, 8000) g;
+insert into public.feed_posts (id, tenant_id, author_user_id, caption, created_at)
+select ('245b0000-0000-4000-8000-' || lpad(to_hex(g), 12, '0'))::uuid,
+       '24500000-0000-4000-8000-000000000011',
+       '24500000-0000-4000-8000-000000000013',
+       'outro tenant ' || g
+         || case when g % 100 = 50 then ' rarexyzterm' else '' end
+         || case when g % 10 = 1 then ' densetermfoo' else '' end,
+       now() - (g || ' minutes')::interval
+  from generate_series(1, 10000) g;
+-- the statistics of EVERY table the statement joins: on a freshly reset database (CI runs this file before any seed) they carry
+-- nothing, and the planner then chose a different shape (243's lesson, 2026-12-01). The analyzes roll back with the file.
+analyze public.feed_posts;
+analyze public.memberships;
+analyze public.member_profiles;
+analyze public.communities;
+analyze public.feed_likes;
+analyze public.feed_link_previews;
+analyze public.feed_post_media;
+analyze public.media_assets;
+analyze public.stories;
+analyze public.story_highlight_items;
+analyze public.story_highlights;
+-- the plans below assert that the statement CAN be served by a tenant-prefixed index in order, not which path one machine's
+-- cost model happens to prefer. With sorting switched off the only sort-free path is an index, so a `Sort Key: p.created_at`
+-- in the plan would still mean no index can deliver the order. Rolls back with the file.
+set local enable_sort = off;
+
+select set_config('tests.s_default',
+  pg_temp.search_sql('rarexyzterm', '24500000-0000-4000-8000-000000000004'), true);
+select set_config('tests.s_keyset',
+  pg_temp.search_sql('rarexyzterm', '24500000-0000-4000-8000-000000000004', false, true, true), true);
+select set_config('tests.s_off',
+  pg_temp.search_sql('rarexyzterm', '24500000-0000-4000-8000-000000000004', false, false), true);
+select set_config('tests.s_mod',
+  pg_temp.search_sql('rarexyzterm', '24500000-0000-4000-8000-000000000002', true), true);
+select set_config('tests.s_dense',
+  pg_temp.search_sql('densetermfoo', '24500000-0000-4000-8000-000000000004'), true);
+
+select is((select count(*)::int from public.feed_posts where tenant_id = '24500000-0000-4000-8000-000000000001'), 8010,
+  '2: the fixture holds 8,010 posts of tenant A (8,000 of volume and the ten of block 1) and 10,000 of tenant B');
+
+-- the member lane of M2 (RLS on, the restrictive policies of feed_posts are in the plan)
+select tests.as_tenant('24500000-0000-4000-8000-000000000001', '24500000-0000-4000-8000-000000000004');
+select set_config('tests.plan_default', tests.fs_plan(current_setting('tests.s_default')), true);
+select set_config('tests.plan_keyset', tests.fs_plan(current_setting('tests.s_keyset')), true);
+select set_config('tests.plan_off', tests.fs_plan(current_setting('tests.s_off')), true);
+select set_config('tests.rows_default', cardinality(tests.fs_ids(current_setting('tests.s_default')))::text, true);
+select set_config('tests.rows_keyset', cardinality(tests.fs_ids(current_setting('tests.s_keyset')))::text, true);
+select set_config('tests.rows_off', cardinality(tests.fs_ids(current_setting('tests.s_off')))::text, true);
+select set_config('tests.rows_dense', cardinality(tests.fs_ids(current_setting('tests.s_dense')))::text, true);
+reset role;
+-- the moderator: the admin lane, whose `memberPostVisible` branch reads `ms`
+select tests.as_tenant('24500000-0000-4000-8000-000000000001', '24500000-0000-4000-8000-000000000002', 'admin_tenant');
+select set_config('tests.plan_mod', tests.fs_plan(current_setting('tests.s_mod')), true);
+select set_config('tests.rows_mod', cardinality(tests.fs_ids(current_setting('tests.s_mod')))::text, true);
+reset role;
+select is(current_setting('tests.rows_dense')::int, 11,
+  '2: positive control: the dense term in the member lane returns a full page of 11 (ten and the over-fetch)');
+select is(current_setting('tests.rows_default')::int, 11,
+  '2: positive control: the default read (communities on, a follower) returns a full page of 11 for the rare term');
+select doesnt_match(current_setting('tests.plan_default'), 'Seq Scan on feed_posts',
+  '2: the default read (communities on, a follower) plans with no sequential scan of feed_posts (which would read every tenant)');
+select matches(current_setting('tests.plan_default'), 'CTE page.*Index Cond: \(tenant_id = ',
+  '2: …the page CTE carries an Index Cond on tenant_id');
+select matches(current_setting('tests.plan_default'),
+  'CTE page.*Index Scan using feed_posts_tenant_(created_all|created|org_created|org_nocommunity_created)_idx on feed_posts p_1',
+  '2: …through an index of the tenant-prefixed family (which one is a cost-model fact of this database, never pinned)');
+select matches(current_setting('tests.plan_default'), 'CTE page',
+  '2: …and the ids-first shape is itself pinned: the plan holds the `CTE page`');
+select is(current_setting('tests.rows_keyset')::int, 11,
+  '2: positive control: the keyset page returns a full page of 11 for the rare term');
+select doesnt_match(current_setting('tests.plan_keyset'), 'Seq Scan on feed_posts',
+  '2: the keyset page plans with no sequential scan of feed_posts (which would read every tenant)');
+select matches(current_setting('tests.plan_keyset'), 'CTE page.*Index Cond: \(tenant_id = ',
+  '2: …the page CTE carries an Index Cond on tenant_id');
+select matches(current_setting('tests.plan_keyset'),
+  'CTE page.*Index Scan using feed_posts_tenant_(created_all|created|org_created|org_nocommunity_created)_idx on feed_posts p_1',
+  '2: …through an index of the tenant-prefixed family (which one is a cost-model fact of this database, never pinned)');
+select matches(current_setting('tests.plan_keyset'), 'CTE page',
+  '2: …and the ids-first shape is itself pinned: the plan holds the `CTE page`');
+select is(current_setting('tests.rows_off')::int, 11,
+  '2: positive control: `communities` off returns a full page of 11 for the rare term');
+select doesnt_match(current_setting('tests.plan_off'), 'Seq Scan on feed_posts',
+  '2: `communities` off plans with no sequential scan of feed_posts (which would read every tenant)');
+select matches(current_setting('tests.plan_off'), 'CTE page.*Index Cond: \(tenant_id = ',
+  '2: …the page CTE carries an Index Cond on tenant_id');
+select matches(current_setting('tests.plan_off'),
+  'CTE page.*Index Scan using feed_posts_tenant_(created_all|created|org_created|org_nocommunity_created)_idx on feed_posts p_1',
+  '2: …through an index of the tenant-prefixed family (which one is a cost-model fact of this database, never pinned)');
+select matches(current_setting('tests.plan_off'), 'CTE page',
+  '2: …and the ids-first shape is itself pinned: the plan holds the `CTE page`');
+select is(current_setting('tests.rows_mod')::int, 11,
+  '2: positive control: a moderator (the admin lane) returns a full page of 11 for the rare term');
+select doesnt_match(current_setting('tests.plan_mod'), 'Seq Scan on feed_posts',
+  '2: a moderator (the admin lane) plans with no sequential scan of feed_posts (which would read every tenant)');
+select matches(current_setting('tests.plan_mod'), 'CTE page.*Index Cond: \(tenant_id = ',
+  '2: …the page CTE carries an Index Cond on tenant_id');
+select matches(current_setting('tests.plan_mod'),
+  'CTE page.*Index Scan using feed_posts_tenant_(created_all|created|org_created|org_nocommunity_created)_idx on feed_posts p_1',
+  '2: …through an index of the tenant-prefixed family (which one is a cost-model fact of this database, never pinned)');
+select matches(current_setting('tests.plan_mod'), 'CTE page',
+  '2: …and the ids-first shape is itself pinned: the plan holds the `CTE page`');
 
 select * from finish();
 rollback;
