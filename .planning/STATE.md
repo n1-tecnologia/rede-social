@@ -2,18 +2,18 @@
 gsd_state_version: "1.0"
 current_phase: "12.8"
 current_phase_name: Busca de publicações pela lupa do header
-current_plan: 8
+current_plan: 9
 status: executing
-stopped_at: Completed 12.8-07-PLAN.md
-last_updated: "2026-12-01T22:10:13.675Z"
+stopped_at: Completed 12.8-08-PLAN.md
+last_updated: "2026-12-01T22:20:31.450Z"
 last_activity: 2026-12-01
 last_activity_desc: Phase 12.8 execution started
-state_head: 4ff0e6869d519299c3149c90a11992aa69e5f597
+state_head: 5ea47088dc755ae37e0d6388fb1a6f3a46ab799e
 progress:
   total_phases: 39
   completed_phases: 0
   total_plans: 572
-  completed_plans: 538
+  completed_plans: 539
   percent: 0
 ---
 
@@ -29,9 +29,9 @@ See: .planning/PROJECT.md (updated 2026-10-19)
 ## Current Position
 
 Phase: 12.8 (Busca de publicações pela lupa do header) — EXECUTING
-Current Plan: 8
+Current Plan: 9
 Total Plans in Phase: 13
-Plan: 8 of 13
+Plan: 9 of 13
 Status: Ready to execute
 Last activity: 2026-12-01 — Phase 12.8 execution started
 
@@ -437,6 +437,7 @@ Progress: [███████████████████░] 160/162
 | Phase 12.8 P05 | 8 min | 3 tasks | 7 files |
 | Phase 12.8 P06 | 6 min | 2 tasks | 4 files |
 | Phase 12.8 P07 | 5 min | 3 tasks | 7 files |
+| Phase 12.8 P08 | 7 min | 3 tasks | 9 files |
 
 ## Accumulated Context
 
@@ -1263,6 +1264,7 @@ Recent decisions affecting current work:
 - [Phase 12.8]: 12.8-05: the platform shell's absence of the lupa is asserted on enabledModulesForBootstrap (empty set and a set without feed), because a super_admin has no bootstrap list; the lab list order is feed, reels, events, social
 - [Phase 12.8]: 12.8-06: a 400 from the search API is the hint, never an error (covers an API older than the web); the loader logs status and code or kind only, never the term
 - [Phase 12.8]: 12.8-07: the TopBar dense ladder keys only on a slot count of five or more; four or fewer keep today's classes byte for byte, and the platform preview is not given the ladder (screenOfTab('feed') pinned null)
+- [Phase 12.8]: 12.8-08: the mark ink is chosen by where it sits (text-inherit outside a link, neutral text-text inside one); a combining mark extends the range of the letter before it; a URL that touches the cut is pinned as the feed delivers it, no linkify or truncation rule changed
 
 ### Pending Todos
 
@@ -1412,6 +1414,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-01T22:10:13.290Z
-Stopped at: Completed 12.8-07-PLAN.md
+Last session: 2026-12-01T22:20:31.064Z
+Stopped at: Completed 12.8-08-PLAN.md
 Resume file: None
