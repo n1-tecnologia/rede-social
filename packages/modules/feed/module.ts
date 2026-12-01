@@ -14,11 +14,15 @@ const log = moduleLogger('module-feed');
  * without ever building the HTTP router). The mount in `apps/api/src/app.ts` uses the eager export
  * for the chained `AppType`; both point at the same router.
  *
- * **D-55 (amends D-40): the feed contributes a HOME SLOT and no navigation tab.** The `home` array
- * below is the whole placement story — `apps/web/lib/registry.tsx` maps `feed` → `home[0]` to the
- * `FeedList` widget, which renders on `/inicio` below the welcome block and the D-02 nudge. A
- * navigation entry here would silently spend the BottomNav/rail tab budget Phases 5 (Comunidades)
- * and 6 (Eventos) are planning against, which is why the key is absent rather than set to `undefined`.
+ * **D-55 (amends D-40, D-939): the feed contributes a HOME SLOT, one TOPBAR SLOT and no navigation
+ * TAB.** The `home` array is the feed widget on `/inicio` (`apps/web/lib/registry.tsx` maps `feed` →
+ * `home[0]` to the `FeedList` widget, below the welcome block and the D-02 nudge). The single `nav`
+ * entry is the lupa (D-939, SRCH-19): a `topbar` slot at order 8, strictly between Loja (5) and
+ * Notificações (10), with no `badge` so it is not a fixed top slot and the administrator's phone
+ * layout may move or hide it (D-940). It is a topbar slot and never a tab, so it spends no
+ * BottomNav or rail tab budget, the budget Phases 5 (Comunidades) and 6 (Eventos) planned against.
+ * The kernel lists a module's nav only while the module is effective for the tenant, so with `feed`
+ * off there is no lupa, and the platform shell (no tenant modules) never has one.
  *
  * `defaultRolePermissions` grants the admin both feed permissions; a MEMBER gets `feed.post.create`
  * and `feed.post.manage` only while the `social` module is effective for the tenant (09-01, D-482),
@@ -29,6 +33,7 @@ const log = moduleLogger('module-feed');
  */
 export const feedModule = defineModule({
   key: 'feed',
+  nav: { placement: 'topbar', label: 'Buscar', icon: 'search', href: '/busca', order: 8 },
   home: [{ order: 10 }],
   routes: () => import('./server/routes').then((m) => m.feedRoutes),
   // MEDIA-04: the link unfurl runs in the WORKER, never in a request. The kernel creates the queue

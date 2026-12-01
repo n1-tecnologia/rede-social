@@ -260,11 +260,28 @@ describe('GET /v1/me/bootstrap — enabled modules and permissions (D-17)', () =
         expect(m.home).toEqual([{ order: 7 }]);
         continue;
       }
+      if (m.key === 'feed') {
+        // 12.8-05 (D-939, D-940, SRCH-19): the lupa, a TOPBAR slot at order 8 with NO badge, the
+        // manifest's entry verbatim; the feed keeps its home slot (D-55) and still has no tab. It sits
+        // immediately after `store` (5) and immediately before `notifications` (10).
+        expect(m.nav).toEqual({
+          placement: 'topbar',
+          label: 'Buscar',
+          icon: 'search',
+          href: '/busca',
+          order: 8,
+        });
+        expect(m.home).toEqual([{ order: 10 }]);
+        const keys = demoBody.modules.map((x) => x.key);
+        const at = keys.indexOf('feed');
+        expect(keys[at - 1]).toBe('store');
+        expect(keys[at + 1]).toBe('notifications');
+        expect(m.settings).toEqual({});
+        continue;
+      }
       // A key enabled for the tenant but not yet implemented appears WITHOUT nav — that is what
-      // makes /me/bootstrap honest about what the tenant bought. `feed` has a manifest but declares
-      // a HOME SLOT and no tab (D-55), so it too arrives without nav.
+      // makes /me/bootstrap honest about what the tenant bought.
       expect(m.nav).toBeUndefined();
-      if (m.key === 'feed') expect(m.home).toEqual([{ order: 10 }]);
       expect(m.settings).toEqual({});
     }
 

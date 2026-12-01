@@ -146,10 +146,30 @@ describe('MODULE_REGISTRY — the kernel/module contract composed in the app tie
     expect(permissionsFor('member', new Set<ModuleKey>(['chat']))).toEqual([
       'chat.support.contact',
     ]);
-    // D-55 (amends D-40): the feed contributes a HOME SLOT and no navigation tab, so Phases 5 and 6
-    // keep the tab budget they are planning against. A nav entry here is a regression, not a feature.
-    expect(MODULE_REGISTRY.feed?.nav).toBeUndefined();
+    // D-55 (amends D-40, D-939): the feed contributes a HOME SLOT and one TOPBAR slot (the lupa), and
+    // still no TAB, so Phases 5 and 6 keep the tab budget they are planning against. The entry carries
+    // exactly five keys and no `badge` (D-940: not a fixed top slot), and its order sits strictly
+    // between Loja's and Notificações' and ties no other module's nav order.
+    expect(MODULE_REGISTRY.feed?.nav).toEqual({
+      placement: 'topbar',
+      label: 'Buscar',
+      icon: 'search',
+      href: '/busca',
+      order: 8,
+    });
     expect(MODULE_REGISTRY.feed?.home).toEqual([{ order: 10 }]);
+    const lupaOrder = MODULE_REGISTRY.feed?.nav?.order ?? Number.NaN;
+    expect(lupaOrder).toBeGreaterThan(
+      MODULE_REGISTRY.store?.nav?.order ?? Number.POSITIVE_INFINITY,
+    );
+    expect(lupaOrder).toBeLessThan(
+      MODULE_REGISTRY.notifications?.nav?.order ?? Number.NEGATIVE_INFINITY,
+    );
+    const otherNavOrders = Object.values(MODULE_REGISTRY)
+      .filter((m) => m?.key !== 'feed')
+      .map((m) => m?.nav?.order)
+      .filter((o): o is number => typeof o === 'number');
+    expect(otherNavOrders).not.toContain(lupaOrder);
     // UI-D-25: `stories` spends a HOME SLOT and no tab either — at order 5, ABOVE the feed's 10, so
     // `/inicio` reads welcome -> nudge -> strip -> feed. D-80 makes the strip's own circle the
     // publish door, so a nav entry here would be a regression as well.
