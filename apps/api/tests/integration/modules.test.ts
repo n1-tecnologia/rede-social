@@ -161,15 +161,18 @@ describe('GET /v1/me/bootstrap — enabled modules and permissions (D-17)', () =
     // 08.5-11 (D-419, UI-D-423) gave it the Cursos tab at `nav.order: 30`, which TIES `reels`; the
     // tie falls back to the key, so `courses` sorts just ahead of `reels`. (The shell then moves
     // Reels to the TopBar, `yieldsTabTo: ['courses']`; the API list order is unchanged by that.)
+    // 12.8-05 (D-939, SRCH-19): `feed` declared the lupa, a topbar slot at `nav.order: 8`, strictly
+    // between Loja's 5 and Notificações' 10, so it left the manifest-less tail and now sits second,
+    // right after `store` and right before `notifications` (no other key moved).
     expect(demoBody.modules.map((m) => m.key)).toEqual([
       'store',
+      'feed',
       'notifications',
       'chat',
       'communities',
       'courses',
       'reels',
       'events',
-      'feed',
       'stories',
     ]);
     for (const m of demoBody.modules) {
@@ -288,13 +291,14 @@ describe('GET /v1/me/bootstrap — enabled modules and permissions (D-17)', () =
     // D-17 pins rede-lab to exactly feed + events plus `reels`, which is on by default (D-122) —
     // the disabled-module 404 below depends on chat, communities and notifications staying off.
     // 09-01 (D-482) turned `social` on for the lab in the seed: it has no nav, so it sorts after
-    // every navigable module and, among the manifest-less keys, by key (`feed` < `social`).
+    // every navigable module. 12.8-05 (D-939): `feed` now has the lupa at order 8, the lowest nav
+    // order in this tenant, so it heads the list ahead of the Reels and Eventos tabs.
     const lab = await bootstrap(tokens.labMember);
     expect(lab.status).toBe(200);
     expect(((await lab.json()) as BootstrapBody).modules.map((m) => m.key)).toEqual([
+      'feed',
       'reels',
       'events',
-      'feed',
       'social',
     ]);
   });
@@ -526,8 +530,9 @@ describe('PUT /v1/platform/tenants/{id}/modules/{key} — a toggle is live on th
     expect(enabled.status).toBe(200);
     expect(await enabled.json()).toEqual({ ok: true });
     const lab = (await (await bootstrap(tokens.labMember)).json()) as BootstrapBody;
-    // 07-08: `chat` (nav order 20) now sorts ahead of every tab of the lab tenant.
-    expect(lab.modules.map((m) => m.key)).toEqual(['chat', 'reels', 'events', 'feed', 'social']);
+    // 07-08: `chat` (nav order 20) now sorts ahead of every tab of the lab tenant. 12.8-05: the lupa
+    // (feed, order 8) sorts ahead of `chat`.
+    expect(lab.modules.map((m) => m.key)).toEqual(['feed', 'chat', 'reels', 'events', 'social']);
 
     // Back off: the very next request is refused again.
     const off = await putModule(labId, 'chat', false);
@@ -539,7 +544,7 @@ describe('PUT /v1/platform/tenants/{id}/modules/{key} — a toggle is live on th
       ((await (await bootstrap(tokens.labMember)).json()) as BootstrapBody).modules.map(
         (m) => m.key,
       ),
-    ).toEqual(['reels', 'events', 'feed', 'social']);
+    ).toEqual(['feed', 'reels', 'events', 'social']);
 
     // Writes are row upserts, never read-modify-write on a set: still exactly one row.
     const [row] = await adminSql<{ n: string }[]>`
@@ -572,7 +577,7 @@ describe('PUT /v1/platform/tenants/{id}/modules/{key} — a toggle is live on th
       );
 
     // Positive control first: with the seeded flags the lab member DOES get the reels entry.
-    expect(await keys()).toEqual(['reels', 'events', 'feed', 'social']);
+    expect(await keys()).toEqual(['feed', 'reels', 'events', 'social']);
 
     try {
       const off = await putModule(labId, 'feed', false);
@@ -597,6 +602,6 @@ describe('PUT /v1/platform/tenants/{id}/modules/{key} — a toggle is live on th
     }
 
     // Turning feed back on restores reels and social on the very next request.
-    expect(await keys()).toEqual(['reels', 'events', 'feed', 'social']);
+    expect(await keys()).toEqual(['feed', 'reels', 'events', 'social']);
   });
 });
