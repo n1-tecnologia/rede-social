@@ -1,7 +1,7 @@
 'use client';
 
 import { type ReactNode, useState } from 'react';
-import { type HighlightRange, highlightRanges } from './highlight';
+import { captionWindow, type HighlightRange, highlightRanges } from './highlight';
 import { linkify } from './linkify';
 
 /**
@@ -69,19 +69,54 @@ function markPieces(
   return pieces;
 }
 
+/** The "… " that opens a window cut at its front: plain text, never a control (UI-D-931). */
+const LEADING_ELLIPSIS = '\u2026 ';
+
 export function PostCaption({ caption, truncateAt, moreLabel, highlight }: PostCaptionProps) {
   const [expanded, setExpanded] = useState(false);
-  const truncated = !expanded && caption.length > truncateAt;
-  // Slice FIRST, then link, as the feed has always delivered (D-944): a URL cut at the end of the
-  // limit becomes a link to the CUT address. This phase changes no rule of the feed's legend.
-  const shown = truncated ? caption.slice(0, truncateAt) : caption;
 
-  // The ranges are computed over the SAME string `linkify` receives, so the offsets line up.
-  const ranges =
-    highlight === undefined || highlight.length === 0 ? [] : highlightRanges(shown, highlight);
+  let start = 0;
+  let end: number;
+  let leading = false;
+  let truncated: boolean;
+  let ranges: HighlightRange[] = [];
+
+  if (highlight === undefined || highlight.length === 0) {
+    // The feed's own legend, untouched. Slice FIRST, then link, as it has always been delivered
+    // (D-944): a URL cut at the end of the limit becomes a link to the CUT address. This phase
+    // changes no rule of the feed's legend.
+    truncated = !expanded && caption.length > truncateAt;
+    end = truncated ? truncateAt : caption.length;
+  } else {
+    const found = highlightRanges(caption, highlight);
+    if (expanded) {
+      // "… mais" opens the FULL legend from its first character with every match marked.
+      end = caption.length;
+      truncated = false;
+    } else {
+      // The first match decides: the feed's cut when it sits inside it, else a window that keeps it
+      // visible. A card never expands itself (UI-D-931).
+      const window = captionWindow(caption, found, truncateAt);
+      start = window.start;
+      end = window.end;
+      leading = window.leading;
+      truncated = window.truncated;
+    }
+    // The ranges are made relative to the string `linkify` receives, and clipped to it, so a match
+    // the cut crosses is marked on its visible part only.
+    ranges = found
+      .filter((range) => range.end > start && range.start < end)
+      .map((range) => ({
+        start: Math.max(range.start, start) - start,
+        end: Math.min(range.end, end) - start,
+      }));
+  }
+
+  const shown = caption.slice(start, end);
 
   return (
     <p className="whitespace-pre-wrap px-4 pt-3 text-base font-normal leading-relaxed text-text">
+      {leading ? LEADING_ELLIPSIS : null}
       {linkify(
         shown,
         ranges.length === 0

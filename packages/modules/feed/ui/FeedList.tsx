@@ -158,6 +158,11 @@ export type FeedListProps = {
   initialError?: boolean;
   canPost: boolean;
   captionTruncateAt: number;
+  /**
+   * The search term the cards mark in their legends (12.8-08, D-933). Data, never a word the module
+   * ships; it is only passed down to each `PostCard`. Absent, the list renders exactly as before.
+   */
+  highlight?: string;
   /** Rendered as the empty-state CTA and the desktop header control once the composer route exists. */
   createHref?: string;
   /** BCP-47 tag from the host: the module formats numbers for it but ships no words (PWA-03). */
@@ -325,6 +330,7 @@ export function FeedList({
   initialError,
   canPost,
   captionTruncateAt,
+  highlight,
   createHref,
   locale,
   labels,
@@ -631,6 +637,7 @@ export function FeedList({
                 itemOverrides?.[post.id],
               )}
               captionTruncateAt={captionTruncateAt}
+              highlight={highlight}
               locale={locale}
               labels={{
                 more: labels.more,
