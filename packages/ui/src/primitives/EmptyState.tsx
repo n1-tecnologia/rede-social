@@ -28,7 +28,9 @@ export function EmptyState({
       <div className="mb-1 flex h-16 w-16 items-center justify-center rounded-full bg-bg-tertiary">
         <Icon aria-hidden size={28} className="text-text-tertiary" />
       </div>
-      <h3 className="text-base font-bold leading-tight text-text">{title}</h3>
+      <h3 className="text-base font-bold leading-tight text-text break-words max-w-full">
+        {title}
+      </h3>
       {body ? (
         <p className="max-w-[260px] text-sm font-normal leading-relaxed text-text-secondary">
           {body}
