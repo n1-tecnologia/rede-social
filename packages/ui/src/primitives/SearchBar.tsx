@@ -1,7 +1,7 @@
 'use client';
 
 import { Search, X } from 'lucide-react';
-import type { ChangeEvent } from 'react';
+import { type ChangeEvent, type Ref, useRef } from 'react';
 import { cn } from '../cn';
 import { IconButton } from './IconButton';
 
@@ -17,6 +17,19 @@ export interface SearchBarProps {
   /** Explicit id when a caller needs to address the field (tests, `htmlFor`). */
   id?: string;
   className?: string;
+  /** Focus the field on mount (the search page opens on an empty field). Absent: the attribute is left off. */
+  autoFocus?: boolean;
+  /** The soft keyboard's action key (`search` on the search page). */
+  enterKeyHint?: 'enter' | 'done' | 'go' | 'next' | 'previous' | 'search' | 'send';
+  /** Hard cap on the typed length. */
+  maxLength?: number;
+  /** Id of the element that describes the field (a hint line), forwarded as `aria-describedby`. */
+  ariaDescribedBy?: string;
+  autoCapitalize?: 'off' | 'none' | 'on' | 'sentences' | 'words' | 'characters';
+  autoCorrect?: 'on' | 'off';
+  spellCheck?: boolean;
+  /** Receives the `<input>` element (a callback ref or an object ref). */
+  inputRef?: Ref<HTMLInputElement>;
 }
 
 /**
@@ -41,7 +54,24 @@ export function SearchBar({
   ariaLabel,
   id,
   className,
+  autoFocus,
+  enterKeyHint,
+  maxLength,
+  ariaDescribedBy,
+  autoCapitalize,
+  autoCorrect,
+  spellCheck,
+  inputRef,
 }: SearchBarProps) {
+  const localRef = useRef<HTMLInputElement | null>(null);
+
+  // One ref callback feeds both the internal ref (focus return after a clear) and the caller's ref.
+  const setRef = (node: HTMLInputElement | null) => {
+    localRef.current = node;
+    if (typeof inputRef === 'function') inputRef(node);
+    else if (inputRef) (inputRef as { current: HTMLInputElement | null }).current = node;
+  };
+
   return (
     <div className={cn('relative', className)}>
       <Search
@@ -51,12 +81,21 @@ export function SearchBar({
       />
 
       <input
+        ref={setRef}
         id={id}
         type="search"
         aria-label={ariaLabel}
         value={value}
         placeholder={placeholder}
         autoComplete="off"
+        // biome-ignore lint/a11y/noAutofocus: opt-in prop; the search page opens on an empty field (UI-D-925).
+        autoFocus={autoFocus}
+        enterKeyHint={enterKeyHint}
+        maxLength={maxLength}
+        aria-describedby={ariaDescribedBy}
+        autoCapitalize={autoCapitalize}
+        autoCorrect={autoCorrect}
+        spellCheck={spellCheck}
         onChange={(event: ChangeEvent<HTMLInputElement>) => onChange(event.target.value)}
         className={cn(
           'h-11 w-full rounded-full border border-transparent bg-bg-input pr-12 pl-10 text-base text-text transition-colors placeholder:text-text-tertiary',
@@ -70,7 +109,11 @@ export function SearchBar({
           icon={X}
           label={clearLabel}
           size={16}
-          onClick={() => onChange('')}
+          onClick={() => {
+            onChange('');
+            // The button unmounts with the value, so focus would fall to the page: hand it back to the field.
+            localRef.current?.focus();
+          }}
           className="absolute top-1/2 right-1 -translate-y-1/2 text-text-secondary"
         />
       ) : null}
