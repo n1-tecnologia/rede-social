@@ -578,3 +578,305 @@ describe('12.8 gate tracer', () => {
     }
   });
 });
+
+/** What a `FeedPost` carries beyond the contract's required keys, read without widening the published type. */
+const removalOf = (item: FeedPost): unknown => (item as Record<string, unknown>).removal;
+
+describe('12.8 gate matrix', () => {
+  const group: Group = { term: `mtx${MARK}`, postIds: [] };
+  const fx = {
+    org: '',
+    supportOrg: '',
+    aF: '',
+    oF: '',
+    comm: '',
+    lockedPlain: '',
+    lockedSample: '',
+    vidReady: '',
+    vidProc: '',
+    vidDeleted: '',
+    textDeleted: '',
+    doomed: '',
+  };
+
+  /** The named exceptions of the unfinished video of ANOTHER person, for every viewer but its author. */
+  const unfinished = (pageServes?: boolean): Exception[] => [
+    { id: fx.vidProc, pageServes },
+    { id: fx.vidDeleted },
+  ];
+
+  beforeAll(async () => {
+    await buildWorld();
+    const t = group.term;
+    fx.org = (await publishAs(tokens.labAdmin, caption(t, 'organizacao'))).id;
+    fx.supportOrg = await plainPost(staff.supportUserId, caption(t, 'aviso do suporte'), 'tenant');
+    fx.aF = (await publishAs(people.author.token, caption(t, 'da autora'))).id;
+    fx.oF = (await publishAs(people.other.token, caption(t, 'do outro'))).id;
+    fx.comm = await communityPost(
+      people.author.userId,
+      world.openOrg,
+      caption(t, 'na comunidade aberta'),
+    );
+    // The locked community: a plain community post and, NEWER, the organization-voiced post RLS admits as the free sample.
+    fx.lockedPlain = await communityPost(
+      people.buyer.userId,
+      world.lockedOrg,
+      caption(t, 'comprador na trancada'),
+      'community',
+      hoursAgo(2),
+    );
+    fx.lockedSample = await communityPost(
+      people.buyer.userId,
+      world.lockedOrg,
+      caption(t, 'comprador, amostra'),
+      'tenant',
+      hoursAgo(1),
+    );
+    fx.vidReady = await videoPost({
+      authorUserId: people.vid.userId,
+      caption: caption(t, 'video pronto'),
+      status: 'ready',
+    });
+    fx.vidProc = await videoPost({
+      authorUserId: people.vid.userId,
+      caption: caption(t, 'video processando'),
+      status: 'processing',
+    });
+    fx.vidDeleted = await videoPost({
+      authorUserId: people.vid.userId,
+      caption: caption(t, 'video com ativo apagado'),
+      status: 'ready',
+      deletedAsset: true,
+    });
+    fx.textDeleted = await plainPost(people.author.userId, caption(t, 'apagada'), 'followers');
+    await adminSql`update public.feed_posts set deleted_at = now() where id = ${fx.textDeleted}::uuid`;
+    fx.doomed = await communityPost(
+      people.other.userId,
+      world.doomedOrg,
+      caption(t, 'comunidade apagada'),
+    );
+    await adminSql`update public.communities set deleted_at = now() where id = ${world.doomedOrg}::uuid`;
+
+    group.postIds = Object.values(fx);
+  });
+
+  it('1. D-927, SRCH-05, EDGE-SRCH-05: every viewer kind finds exactly what the post page serves, in both directions, with only the unfinished video of another person as an exception', async () => {
+    const cases: [Viewer, string[], Exception[]][] = [
+      [asViewer(people.stranger), [fx.org, fx.supportOrg, fx.comm], unfinished()],
+      [asViewer(people.reader), [fx.org, fx.supportOrg, fx.comm], unfinished()],
+      [asViewer(people.follower), [fx.org, fx.supportOrg, fx.aF, fx.comm], unfinished()],
+      [asViewer(people.author), [fx.org, fx.supportOrg, fx.aF, fx.comm], unfinished()],
+      [
+        asViewer(people.buyer),
+        [fx.org, fx.supportOrg, fx.comm, fx.lockedPlain, fx.lockedSample],
+        unfinished(),
+      ],
+      [asViewer(people.vfan), [fx.org, fx.supportOrg, fx.comm, fx.vidReady], unfinished(true)],
+      [
+        asViewer(people.vid),
+        [fx.org, fx.supportOrg, fx.comm, fx.vidReady, fx.vidProc, fx.vidDeleted],
+        [],
+      ],
+    ];
+    for (const [viewer, expected, exceptions] of cases) {
+      const found = await expectGateEquality(viewer, group, exceptions);
+      expect(sorted(found), `${viewer.label} finds exactly`).toEqual(sorted(expected));
+    }
+  });
+
+  it('2. D-928, SRCH-06, EDGE-SRCH-06: the moderator finds every live member post and the community posts they may open, each carrying removal moderation, and their own organization post once with none', async () => {
+    const viewer = ADMIN();
+    const items = await foundBy(group.term, viewer);
+    const found = new Set(ids(items));
+    const expected = [
+      fx.org,
+      fx.supportOrg,
+      fx.aF,
+      fx.oF,
+      fx.comm,
+      fx.lockedPlain,
+      fx.lockedSample,
+      fx.vidReady,
+    ];
+    expect(sorted(found)).toEqual(sorted(expected));
+    // Equality with the post page, the unfinished video of another person being the named exception (the page serves it).
+    expect(sorted(await expectGateEquality(viewer, group, unfinished(true)))).toEqual(
+      sorted(expected),
+    );
+
+    // The rider is the one Explorar carries: a MEMBER post somebody else wrote, and nothing else.
+    for (const id of [fx.aF, fx.oF, fx.comm, fx.lockedPlain, fx.vidReady]) {
+      const item = items.find((entry) => entry.id === id);
+      expect(removalOf(item as FeedPost), `removal on ${id}`).toBe('moderation');
+    }
+    for (const id of [fx.org, fx.supportOrg, fx.lockedSample]) {
+      const item = items.find((entry) => entry.id === id);
+      expect(item, `${id} is on the page`).toBeDefined();
+      expect('removal' in (item as FeedPost), `no removal key on ${id}`).toBe(false);
+    }
+    // Their own post appears once.
+    expect(ids(items).filter((id) => id === fx.org)).toHaveLength(1);
+
+    // Nobody else gains the rider: the follower, the author and a stranger read the same posts with no `removal` key.
+    for (const person of [people.follower, people.author, people.stranger, people.buyer]) {
+      for (const item of await foundBy(group.term, asViewer(person))) {
+        expect('removal' in item, `${person.label} sees no removal on ${item.id}`).toBe(false);
+      }
+    }
+    // An empty page for the moderator is the same envelope as for anybody.
+    const empty = await pageOf(
+      await search(`nobody${MARK}`, tokens.labAdmin),
+      'moderator, nothing written',
+    );
+    expect(empty).toEqual({ items: [], nextCursor: null });
+  });
+
+  it('3. D-928, D-940, T-12.8-13: a REAL support session finds the organization posts and the community posts, and no followers post of anybody', async () => {
+    const viewer = SUPPORT();
+    const items = await foundBy(group.term, viewer);
+    const found = new Set(ids(items));
+    for (const followers of [fx.aF, fx.oF, fx.vidReady, fx.vidProc, fx.vidDeleted]) {
+      expect(found.has(followers), `support must not find followers post ${followers}`).toBe(false);
+    }
+    for (const id of [fx.org, fx.supportOrg, fx.comm]) {
+      expect(found.has(id), `support finds ${id}`).toBe(true);
+    }
+    // No role comparison anywhere: the same route, the same page shape, and no moderator rider for a support user.
+    for (const item of items) expect('removal' in item).toBe(false);
+    const equal = await expectGateEquality(viewer, group, unfinished());
+    expect(sorted(equal)).toEqual(sorted(found));
+  });
+
+  it('4. D-927, SRCH-08: a locked community is never found, the sample included; an entitlement shows it on the very next search and its revocation hides it again', async () => {
+    const hiddenSet = [fx.org, fx.supportOrg, fx.comm];
+    // The post page answers a non-buyer 403 or 200 carrying `access: sample`: both are refusals.
+    for (const id of [fx.lockedPlain, fx.lockedSample]) {
+      const res = await postPage(id, people.reader.token);
+      const text = await res.text();
+      expect([200, 403], `post page of ${id} -> ${res.status}`).toContain(res.status);
+      if (res.status === 200) expect((JSON.parse(text) as FeedPost).access).toBe('sample');
+    }
+    const before = await expectGateEquality(asViewer(people.reader), group, unfinished());
+    expect(sorted(before)).toEqual(sorted(hiddenSet));
+
+    await entitle(people.reader);
+    try {
+      const granted = await expectGateEquality(asViewer(people.reader), group, unfinished());
+      expect(sorted(granted)).toEqual(sorted([...hiddenSet, fx.lockedPlain, fx.lockedSample]));
+    } finally {
+      await setEntitlement(people.reader, 'revoked');
+    }
+    const revoked = await expectGateEquality(asViewer(people.reader), group, unfinished());
+    expect(sorted(revoked)).toEqual(sorted(hiddenSet));
+  });
+
+  it('5. EDGE-SRCH-05: a follow and an unfollow take effect on the very next search, never a cache', async () => {
+    const viewer = asViewer(people.follower);
+    expect((await foundBy(group.term, viewer)).map((item) => item.id)).toContain(fx.aF);
+    expect((await unfollow(people.follower, people.author)).status).toBe(200);
+    try {
+      const without = await expectGateEquality(viewer, group, unfinished());
+      expect(without.has(fx.aF)).toBe(false);
+    } finally {
+      expect((await follow(people.follower, people.author)).status).toBe(200);
+    }
+    const back = await expectGateEquality(viewer, group, unfinished());
+    expect(back.has(fx.aF)).toBe(true);
+  });
+
+  it('6. D-927, SRCH-08, EDGE-SRCH-05: a block hides the blocked author for the blocker only, with no signal and on the very next search', async () => {
+    const blkTerm = `blk${MARK}`;
+    const onlyTerm = `bko${MARK}`;
+    const byBlockee = await communityPost(
+      people.blockee.userId,
+      world.openOrg,
+      caption(blkTerm, 'do bloqueado'),
+    );
+    const byBlocker = await communityPost(
+      people.blocker.userId,
+      world.openOrg,
+      caption(blkTerm, 'do bloqueador'),
+    );
+    const onlyBlockee = await communityPost(
+      people.blockee.userId,
+      world.openOrg,
+      caption(onlyTerm, 'so do bloqueado'),
+    );
+    const mini: Group = { term: blkTerm, postIds: [byBlockee, byBlocker] };
+    const blocker = asViewer(people.blocker);
+    const blockee = asViewer(people.blockee);
+
+    // Before the block both sides find both posts (the control that the hiding below is the block and nothing else).
+    expect(sorted(await expectGateEquality(blocker, mini))).toEqual(sorted([byBlockee, byBlocker]));
+    expect(sorted(await expectGateEquality(blockee, mini))).toEqual(sorted([byBlockee, byBlocker]));
+    expect(ids(await foundBy(onlyTerm, blocker))).toEqual([onlyBlockee]);
+
+    const block = await request('/v1/blocks', people.blocker.token, {
+      method: 'POST',
+      body: JSON.stringify({ userId: people.blockee.userId }),
+    });
+    expect(block.status).toBeLessThan(300);
+    try {
+      // The blocker no longer finds the blocked member's post, and the post page refuses it the same way.
+      expect(sorted(await expectGateEquality(blocker, mini))).toEqual([byBlocker]);
+      expect((await postPage(byBlockee, people.blocker.token)).status).toBe(404);
+      // The block is a VIEWER predicate (AD-2: no signal to the blocked member): the blocked member's search equals the
+      // post page for them too, and still reaches the blocker's post, exactly as the post page does.
+      expect(sorted(await expectGateEquality(blockee, mini))).toEqual(
+        sorted([byBlockee, byBlocker]),
+      );
+
+      // A page of matches that are all hidden is byte for byte the page for a term nobody wrote (no hint, no count).
+      const hiddenOnly = await search(onlyTerm, people.blocker.token);
+      const nothing = await search(`nobody${MARK}`, people.blocker.token);
+      expect(hiddenOnly.status).toBe(200);
+      const hiddenText = await bodyText(hiddenOnly);
+      expect(hiddenText).toBe(await bodyText(nothing));
+      expect(JSON.parse(hiddenText)).toEqual({ items: [], nextCursor: null });
+    } finally {
+      const unblock = await request(`/v1/blocks/${people.blockee.userId}`, people.blocker.token, {
+        method: 'DELETE',
+      });
+      expect(unblock.status).toBeLessThan(300);
+    }
+    // The unblock takes effect on the very next search too.
+    expect(sorted(await expectGateEquality(blocker, mini))).toEqual(sorted([byBlockee, byBlocker]));
+  });
+
+  it('7. D-907, D-927, SRCH-08: another person’s unfinished video is absent while the post page serves it; the author finds their own; a ready video is found by whoever may read it; a deleted asset drops out', async () => {
+    // The first named exception, shown to be real: the post page serves the follower the unfinished video.
+    expect(await servedByPostPage(fx.vidProc, people.vfan.token)).toBe(true);
+    expect(await servedByPostPage(fx.vidProc, tokens.labAdmin)).toBe(true);
+    for (const viewer of [asViewer(people.vfan), ADMIN()]) {
+      const found = new Set(ids(await foundBy(group.term, viewer)));
+      expect(found.has(fx.vidProc), `${viewer.label} omits the unfinished video`).toBe(false);
+      expect(found.has(fx.vidDeleted), `${viewer.label} omits the deleted-asset video`).toBe(false);
+      expect(found.has(fx.vidReady), `${viewer.label} finds the ready video`).toBe(true);
+    }
+    // The author finds their own (assumption A4), and the ready one.
+    const own = new Set(ids(await foundBy(group.term, asViewer(people.vid))));
+    expect(own.has(fx.vidProc)).toBe(true);
+    expect(own.has(fx.vidReady)).toBe(true);
+    // The asset turns ready and the VERY NEXT search by the follower finds the post.
+    await adminSql`
+      update public.media_assets
+         set status = 'ready', ready_at = now(), playback_id = ${`pb-${crypto.randomUUID()}`}, duration_seconds = 15
+       where id in (select media_asset_id from public.feed_post_media where post_id = ${fx.vidProc}::uuid)`;
+    const after = new Set(ids(await foundBy(group.term, asViewer(people.vfan))));
+    expect(after.has(fx.vidProc)).toBe(true);
+    // Back to unfinished, so the other cases keep their fixture.
+    await adminSql`
+      update public.media_assets set status = 'processing', ready_at = null, playback_id = null, duration_seconds = null
+       where id in (select media_asset_id from public.feed_post_media where post_id = ${fx.vidProc}::uuid)`;
+  });
+
+  it('8. D-927, SRCH-08: a deleted post and the post of a deleted community are absent for everybody and the post page refuses them', async () => {
+    for (const viewer of [ADMIN(), SUPPORT(), asViewer(people.author), asViewer(people.other)]) {
+      const found = new Set(ids(await foundBy(group.term, viewer)));
+      for (const id of [fx.textDeleted, fx.doomed]) {
+        expect(found.has(id), `${viewer.label} must not find ${id}`).toBe(false);
+        expect(await servedByPostPage(id, viewer.token), `post page refuses ${id}`).toBe(false);
+      }
+    }
+  });
+});
