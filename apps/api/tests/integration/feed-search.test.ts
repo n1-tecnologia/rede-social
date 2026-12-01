@@ -1,8 +1,9 @@
 import { sqlClient } from '@rede-social/core/db';
+import { rootLogger } from '@rede-social/core/server/logging';
 import { moduleFlags } from '@rede-social/core/server/modules/flags-cache';
 import { type FeedPage, type FeedPost, feedPageSchema } from '@rede-social/module-feed/contracts';
 import { feedRoutes } from '@rede-social/module-feed/server';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   adminSql,
   api,
@@ -1196,5 +1197,160 @@ describe('12.8 flags, paging and literals', () => {
         expect(items.length).toBeLessThanOrEqual(all.items.length);
       },
     );
+  });
+});
+
+/**
+ * 12.8-04 (SRCH-34, D-943, T-12.8-10; EDGE-SRCH-34) — the application never writes the term or a caption to a log line.
+ *
+ * The capture is the root logger's own stream (the `payments-webhook.test.ts` technique), so it sees every line the API
+ * process writes while the reads run: the `feed.search` event of the module and the access line of every request. The marker
+ * is accented and mixed-case on purpose, so an encoding difference (an escaped form, a folded form, a percent-encoded query
+ * string) cannot hide a leak. What the platform's request logs (Cloud Run, Vercel) keep of the query string is the accepted
+ * residual of D-943 and a row of the owner's ledger; nothing here can see it.
+ */
+describe('12.8 secrecy', () => {
+  /** Everything the API process writes through the root logger's destination while `run` executes. */
+  async function captureLogs(run: () => Promise<void>): Promise<string[]> {
+    const streamKey = Object.getOwnPropertySymbols(rootLogger).find(
+      (symbol) => symbol.description === 'pino.stream',
+    );
+    if (!streamKey) throw new Error('pino stream symbol not found');
+    const stream = (rootLogger as unknown as Record<symbol, { write: (chunk: string) => unknown }>)[
+      streamKey
+    ];
+    if (!stream) throw new Error('pino stream not found');
+    const lines: string[] = [];
+    const original = stream.write.bind(stream);
+    const spy = vi.spyOn(stream, 'write').mockImplementation((chunk: string) => {
+      lines.push(String(chunk));
+      return original(chunk);
+    });
+    try {
+      await run();
+    } finally {
+      spy.mockRestore();
+    }
+    return lines;
+  }
+
+  const fold = (text: string): string => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+
+  it('1. a search that finds, a search that finds nothing and a refused short term write no line holding the term, its folded form, a caption or a query string', async () => {
+    const marker = `ÑandúÇãoÜ${MARK}Zé`;
+    const captionText = `${PREFIX}Reunião da turma ${marker} no sábado`;
+    const published = await publish(tokens.labAdmin, captionText);
+    expect(published.status).toBe(201);
+    const postId = ((await published.json()) as FeedPost).id;
+    const nobody = `Ninguém${MARK}Escreveu`;
+
+    const lines = await captureLogs(async () => {
+      // Found: the marker as typed, in upper case (the fold is in the statement).
+      const found = await pageOf(
+        await search(marker.toUpperCase(), tokens.member),
+        'the finding search',
+      );
+      expect(ids(found.items)).toEqual([postId]);
+      // Found nothing.
+      const none = await pageOf(await search(nobody, tokens.member), 'the empty search');
+      expect(none.items).toEqual([]);
+      // Refused before any read.
+      expect((await search('ab', tokens.member)).status).toBe(400);
+    });
+    const joined = lines.join('');
+
+    // NON-VACUOUS: the capture saw the shape event of both reads that ran and the access line of all three requests.
+    expect(lines.filter((line) => line.includes('"event":"feed.search"'))).toHaveLength(2);
+    const requestLines = lines
+      .filter((line) => line.includes('"message":"request"'))
+      .map((line) => JSON.parse(line) as { path: string; status: number });
+    expect(requestLines.length).toBeGreaterThanOrEqual(3);
+    expect(requestLines.map((line) => line.status).sort()).toEqual([200, 200, 400]);
+
+    // Absence, in every form a leak could take.
+    const needles = [
+      marker,
+      marker.toUpperCase(),
+      marker.toLowerCase(),
+      fold(marker),
+      JSON.stringify(marker).slice(1, -1),
+      encodeURIComponent(marker),
+      encodeURIComponent(marker.toUpperCase()),
+      captionText,
+      `${PREFIX}Reunião da turma`,
+      nobody,
+      fold(nobody),
+      encodeURIComponent(nobody),
+      MARK,
+    ];
+    for (const needle of needles) {
+      expect(joined.includes(needle), `no captured line contains ${JSON.stringify(needle)}`).toBe(
+        false,
+      );
+    }
+    // The access line writes the path with no query string.
+    for (const line of requestLines) {
+      expect(line.path).toBe('/v1/feed');
+      expect(line.path).not.toContain('?');
+      expect(line.path).not.toContain('q=');
+    }
+
+    // The shape event carries the shape and none of the keys that could hold the term.
+    for (const line of lines.filter((l) => l.includes('"event":"feed.search"'))) {
+      const event = JSON.parse(line) as Record<string, unknown>;
+      expect(event.hasQuery).toBe(true);
+      for (const key of ['q', 'term', 'caption', 'needle', 'query', 'folded']) {
+        expect(Object.hasOwn(event, key), `feed.search carries no "${key}" key`).toBe(false);
+      }
+      expect(Object.keys(event).sort()).toEqual(
+        [
+          'canModerate',
+          'event',
+          'hasNext',
+          'hasQuery',
+          'hostname',
+          'limit',
+          'message',
+          'name',
+          'pid',
+          'requestId',
+          'returned',
+          'severity',
+          'tenantId',
+          'time',
+          'userId',
+        ].sort(),
+      );
+    }
+  });
+
+  it('2. a request with no q logs exactly what it logged before: the feed.list event, with its own keys, and no feed.search line (EDGE-SRCH-34)', async () => {
+    const lines = await captureLogs(async () => {
+      expect((await request('/v1/feed?limit=5', tokens.member)).status).toBe(200);
+    });
+    expect(lines.some((line) => line.includes('"event":"feed.search"'))).toBe(false);
+    const listed = lines.filter((line) => line.includes('"event":"feed.list"'));
+    expect(listed).toHaveLength(1);
+    const event = JSON.parse(listed[0] ?? '{}') as Record<string, unknown>;
+    expect(Object.keys(event).sort()).toEqual(
+      [
+        'communitiesEnabled',
+        'event',
+        'hasNext',
+        'hostname',
+        'limit',
+        'media',
+        'message',
+        'name',
+        'pid',
+        'requestId',
+        'returned',
+        'severity',
+        'tenantId',
+        'time',
+        'userId',
+      ].sort(),
+    );
+    expect(Object.hasOwn(event, 'hasQuery')).toBe(false);
   });
 });
