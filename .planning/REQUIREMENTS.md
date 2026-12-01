@@ -621,8 +621,8 @@ Added by Phase 12.8 planning (2026-12-01). A member taps a magnifier in the app 
 - [x] **SRCH-12**: the API trims and collapses whitespace in `q`, refuses a term whose NFD-stripped length is under `FEED_SEARCH_MIN_CHARS = 3` (including an empty `q` and a term made only of combining marks) with `q_too_short`, and a term over `FEED_SEARCH_MAX_CHARS = 80` with `q_too_long`, both as 400, before any statement runs *(D-931)*
 - [x] **SRCH-13**: the Postgres fold of the pinned divergence list and of the Portuguese letter set is asserted in pgTAP so a database whose collation or `unaccent` rules differ fails the run *(D-930)*
 - [x] **SRCH-14**: the statement plans through the existing tenant-prefixed `feed_posts` index with no sequential scan of `feed_posts` on a volume fixture in a member lane, in the default, keyset, `communities`-off and moderator shapes, with `enable_sort = off`; nothing asserts a trigram index, because there is none *(D-930 as amended, D-932)*
-- [ ] **SRCH-15**: the phase adds no index, column, function or migration (D-930 as amended on 2026-12-01, owner's option A): no `supabase/migrations/*` file is created or edited by it, and the plans' `files_modified` lists none *(D-930)*
-- [ ] **SRCH-16**: the plans record the revisit trigger of D-930 (a rare term above about 500 ms p95 on a hosted project, about 250,000 posts in one tenant, opens its own phase with a security review of an option-B definer function), and the owner's ledger carries the read-only volume check *(D-930)*
+- [x] **SRCH-15**: the phase adds no index, column, function or migration (D-930 as amended on 2026-12-01, owner's option A): no `supabase/migrations/*` file is created or edited by it, and the plans' `files_modified` lists none *(D-930)*
+- [x] **SRCH-16**: the plans record the revisit trigger of D-930 (a rare term above about 500 ms p95 on a hosted project, about 250,000 posts in one tenant, opens its own phase with a security review of an option-B definer function), and the owner's ledger carries the read-only volume check *(D-930)*
 - [x] **SRCH-17**: `FEED_SEARCH_MIN_CHARS`, `FEED_SEARCH_MAX_CHARS` and `foldedLength` are exported from `@rede-social/module-feed/contracts` and the web imports them instead of using literals *(D-931)*
 - [x] **SRCH-18**: a new web against an API that predates `q` treats the resulting 400 as the hint state, and an API with `q` against an older web changes no payload the old web parses *(release rule)*
 - [x] **SRCH-19**: the `feed` manifest declares `nav` with placement `topbar`, icon `search`, label "Buscar", href `/busca`, no badge and `order: 8`, so the bootstrap sort puts `feed` between `store` and `notifications` and the default phone top row is Lupa, Notificações, Suporte and the avatar (the Reels is a tab and the Loja a bottom-bar tab; where a tenant's phone menu draws them at the top the row reads Reels, Loja, Lupa, Notificações, Suporte) *(D-939, D-940)*
@@ -638,8 +638,8 @@ Added by Phase 12.8 planning (2026-12-01). A member taps a magnifier in the app 
 - [x] **SRCH-29**: `highlightRanges(caption, term)` folds per code point with an offset map, returns non-overlapping literal ranges, never builds a `RegExp` from the term, maps the typographic quotes to ASCII before folding, and returns no range without throwing for a term the database folds and the web does not *(D-934, D-942)*
 - [x] **SRCH-30**: `PostCaption` with a `highlight` draws `<mark>` pieces over escaped text, composes with `linkify` through an optional `renderText` hook (a link stays one `<a>`), shows the window rule for a first match ending after character 100, and without the prop renders byte-identically to today; a `<mark>` outside a link takes the ink `text-inherit` and inside a link the neutral `text-text`, and a URL cut at the end of the 100-character limit stays a link to the cut address while a cut at the start of the window is plain text, exactly as the feed delivers it today (pinned by a test, no rule of the feed changes); `linkify` without the hook is byte-identical for chat, comments and reels *(D-934, D-944)*
 - [x] **SRCH-31**: every string of the UI-SPEC Copywriting Contract is in `apps/web/messages/pt-BR/feed.json` (including `feed.nav`), none is a literal in TSX, and `apps/web/i18n/messages.test.ts` and `scripts/check-ui-literals.sh` pass *(D-937, D-938, PWA-03)*
-- [ ] **SRCH-32**: `docs/DEPLOY.md` gains a "Phase 12.8 release" section stating the order web then API and worker (there is no migration, D-930 as amended), the per-project volume check and the first-day checks, and the web plans refuse to run until sketch 029 carries the owner's `approved: true` *(D-939, release rule)*
-- [ ] **SRCH-33**: `12.8-MANUAL-PROOFS.md` ships with every row `pending`: the hosted statement plan and post volume, the Cloud Run and Vercel request-log check for `?q=`, the keyboard and Enter behaviour on a real phone, the screen-reader status line, the bar at 320 and 360 px on a real device, the Playwright run and the full `pnpm verify`; a row becomes `passed` only with the owner's evidence and date *(release rule, D-943)*
+- [x] **SRCH-32**: `docs/DEPLOY.md` gains a "Phase 12.8 release" section stating the order web then API and worker (there is no migration, D-930 as amended), the per-project volume check and the first-day checks, and the web plans refuse to run until sketch 029 carries the owner's `approved: true` *(D-939, release rule)*
+- [x] **SRCH-33**: `12.8-MANUAL-PROOFS.md` ships with every row `pending`: the hosted statement plan and post volume, the Cloud Run and Vercel request-log check for `?q=`, the keyboard and Enter behaviour on a real phone, the screen-reader status line, the bar at 320 and 360 px on a real device, the Playwright run and the full `pnpm verify`; a row becomes `passed` only with the owner's evidence and date *(release rule, D-943)*
 - [x] **SRCH-34**: the application never writes the term or any legend to a log line, an error message, a metric label or a thrown error's message; the access log keeps writing the path only, and a unit test fails if the search route or service passes `q` or `caption` to a logger *(D-943, T-04-05)*
 - [x] **SRCH-35**: the "Menu do app" editor lists the lupa as an ordinary item that starts at "Topo" with no saved menu and counts toward the two top places; a menu saved before this phase that names two top items and not the lupa opens at "Topo do app · 2 de 2 itens extras" with the lupa UNNAMED (no place pressed, the note `admin.menu.unnamedNote`, a non-draggable chip in the preview) until the administrator presses a place; the counter counts named items only, Save sends named items only and never hides a lupa nobody hid, pressing any place (including "Oculto") names it and enables Save, `isDefault` compares the top as the phone draws it, "Restaurar o padrão" empties the unnamed set, and no sequence of presses can produce `top_too_large`; `validatePhoneMenu`, `phoneChrome` and the server are unchanged *(D-945, D-940, UI-D-936)*
 
@@ -1464,8 +1464,8 @@ Which phases cover which requirements. Updated during roadmap creation.
 | SRCH-12 | Phase 12.8 (plan 01) | Complete |
 | SRCH-13 | Phase 12.8 (plan 02) | Complete |
 | SRCH-14 | Phase 12.8 (plans 02, 04) | Complete |
-| SRCH-15 | Phase 12.8 (plans 01, 13) | Pending |
-| SRCH-16 | Phase 12.8 (plans 02, 13) | Pending |
+| SRCH-15 | Phase 12.8 (plans 01, 13) | Complete |
+| SRCH-16 | Phase 12.8 (plans 02, 13) | Complete |
 | SRCH-17 | Phase 12.8 (plans 01, 06) | Complete |
 | SRCH-18 | Phase 12.8 (plan 06) | Complete |
 | SRCH-19 | Phase 12.8 (plan 05) | Complete |
@@ -1481,8 +1481,8 @@ Which phases cover which requirements. Updated during roadmap creation.
 | SRCH-29 | Phase 12.8 (plan 08) | Complete |
 | SRCH-30 | Phase 12.8 (plan 08) | Complete |
 | SRCH-31 | Phase 12.8 (plan 09) | Complete |
-| SRCH-32 | Phase 12.8 (plan 13) | Pending |
-| SRCH-33 | Phase 12.8 (plans 11, 13) | Pending |
+| SRCH-32 | Phase 12.8 (plan 13) | Complete |
+| SRCH-33 | Phase 12.8 (plans 11, 13) | Complete |
 | SRCH-34 | Phase 12.8 (plans 04, 06) | Complete |
 | SRCH-35 | Phase 12.8 (plan 12) | Complete |
 | DBT-01 | Phase 09.2 (plans 02, 14) | Complete |

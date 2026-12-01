@@ -3,17 +3,17 @@ gsd_state_version: "1.0"
 current_phase: "12.8"
 current_phase_name: Busca de publicações pela lupa do header
 current_plan: 13
-status: executing
-stopped_at: Completed 12.8-12-PLAN.md
-last_updated: "2026-12-01T23:03:25.745Z"
+status: verifying
+stopped_at: Completed 12.8-13-PLAN.md
+last_updated: "2026-12-01T23:18:42.323Z"
 last_activity: 2026-12-01
 last_activity_desc: Phase 12.8 execution started
-state_head: 41fada203cfb012e44025638cd581108ce208ce3
+state_head: f42257aa0637cb925fc367d2ca2404b8d9e3fec7
 progress:
   total_phases: 39
   completed_phases: 0
   total_plans: 572
-  completed_plans: 543
+  completed_plans: 544
   percent: 0
 ---
 
@@ -32,7 +32,7 @@ Phase: 12.8 (Busca de publicações pela lupa do header) — EXECUTING
 Current Plan: 13
 Total Plans in Phase: 13
 Plan: 13 of 13
-Status: Ready to execute
+Status: Phase complete — ready for verification
 Last activity: 2026-12-01 — Phase 12.8 execution started
 
 Progress: [███████████████████░] 160/162 plans ([░░░░░░░░░░] 0%)
@@ -442,6 +442,7 @@ Progress: [███████████████████░] 160/162
 | Phase 12.8 P10 | 10 min | 3 tasks | 8 files |
 | Phase 12.8 P11 | 11 min | 3 tasks | 4 files |
 | Phase 12.8 P12 | 8 min | 3 tasks | 7 files |
+| Phase 12.8 P13 | 11 min | 3 tasks | 4 files |
 
 ## Accumulated Context
 
@@ -1273,6 +1274,8 @@ Recent decisions affecting current work:
 - [Phase 12.8]: 12.8-10: the first-read error card is drawn by SearchSurface, not through FeedList initialError, so a failed retry raises no toast and a second tap in flight is ignored — FeedList's retry goes through its refresh whose failure raises the generic toast; UI-D-933 and EDGE-SRCH-26 forbid both
 - [Phase 12.8]: 12.8-10: the settled status sentence is built on the server (busca/status.ts) and a page-one re-read returns it, so a retry or pull to refresh also moves the status line — the client composes no word; a screen reader would otherwise keep the failure sentence after a recovery
 - [Phase 12.8]: 12.8-11: the e2e of the lupa and /busca is written, listed, typechecked and registered but NOT run (Chromium 1223 installed, 1243 expected); every case is an owner ledger row for 12.8-13, none recorded as passed
+- [Phase 12.8]: Phase 12.8 release order is web first, then API and worker, with no migration step: the lupa nav entry travels in GET /v1/me/bootstrap — An API ahead of the web shows a lupa that opens a 404 on the old web; the pipeline does not enforce web before API, so docs/DEPLOY.md tells the developer to wait for the Vercel deployment before the production approval
+- [Phase 12.8]: 12.8-13 exit gate: Nyquist flags of 12.8-VALIDATION.md stay false — pgTAP is FAIL for 10 files outside the phase (130-reels t10-13 new, probably planner statistics left by rolled-back analyzed fixtures), 3 integration files are red for local identities and seed drift, and the browser proof was never run: ledger rows P8-P11
 
 ### Pending Todos
 
@@ -1422,6 +1425,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-01T23:03:25.359Z
-Stopped at: Completed 12.8-12-PLAN.md
+Last session: 2026-12-01T23:18:41.935Z
+Stopped at: Completed 12.8-13-PLAN.md
 Resume file: None
