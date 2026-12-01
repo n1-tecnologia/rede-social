@@ -110,3 +110,69 @@ export function highlightRanges(caption: string, term: string): HighlightRange[]
   }
   return ranges;
 }
+
+/** The characters of lead the window gives the match (UI-D-931: "about 30"). */
+export const WINDOW_LEAD = 30;
+/** How far back the window start may move to land on a word boundary instead of mid-word. */
+export const WINDOW_BACK = 15;
+
+function isSpace(ch: string | undefined): boolean {
+  return ch !== undefined && /\s/u.test(ch);
+}
+
+function isLowSurrogate(unit: number): boolean {
+  return unit >= 0xdc00 && unit <= 0xdfff;
+}
+
+function isHighSurrogate(unit: number): boolean {
+  return unit >= 0xd800 && unit <= 0xdbff;
+}
+
+/**
+ * What the card shows of a legend when a term is marked (D-934, UI-D-931), a pure function of the
+ * first range.
+ *
+ * - No range, or the first match ends at or before the card's cut (`truncateAt`): the feed's OWN cut,
+ *   exactly as the card has always rendered it (the slice is the feed's, surrogate pairs included).
+ * - Otherwise a WINDOW: it starts about `WINDOW_LEAD` characters before the match, moved back to just
+ *   after the previous whitespace within `WINDOW_BACK` characters so it never starts mid-word (a hard
+ *   cut when there is none), runs at least `truncateAt` characters and never ends before the match
+ *   ends, then is cut hard like the feed. `leading` asks for the "… " before it, `truncated` for the
+ *   shipped "… mais" after it. Neither bound splits a surrogate pair.
+ *
+ * The first match decides; later matches inside the window are marked by the caller.
+ */
+export function captionWindow(
+  caption: string,
+  ranges: readonly HighlightRange[],
+  truncateAt: number,
+): CaptionWindow {
+  const first = ranges[0];
+  if (first === undefined || first.end <= truncateAt) {
+    return {
+      start: 0,
+      end: Math.min(truncateAt, caption.length),
+      leading: false,
+      truncated: caption.length > truncateAt,
+    };
+  }
+
+  let start = Math.max(0, first.start - WINDOW_LEAD);
+  if (start > 0 && !isSpace(caption[start]) && !isSpace(caption[start - 1])) {
+    // Mid-word: move back to the first letter of the word if a space sits within WINDOW_BACK.
+    for (let back = 1; back <= WINDOW_BACK && start - back >= 0; back += 1) {
+      if (isSpace(caption[start - back])) {
+        start = start - back + 1;
+        break;
+      }
+    }
+  }
+  // Never open on a gap: the "… " already stands before the slice.
+  while (start > 0 && start < first.start && isSpace(caption[start])) start += 1;
+  if (start > 0 && isLowSurrogate(caption.charCodeAt(start))) start -= 1;
+
+  let end = Math.min(caption.length, Math.max(start + truncateAt, first.end));
+  if (end < caption.length && isHighSurrogate(caption.charCodeAt(end - 1))) end += 1;
+
+  return { start, end, leading: start > 0, truncated: end < caption.length };
+}
