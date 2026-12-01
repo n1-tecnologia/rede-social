@@ -45,7 +45,12 @@ begin;
 --    author, an admin moderator, a blocked pair, a buyer and a non-buyer of a locked community) the set of ids the term
 --    statement returns EQUALS the set the SAME statement returns with the term clause replaced by `true`, restricted to the
 --    captions that contain the term in plain ASCII (an `ilike` oracle over ASCII-only fixture words): the term adds no reach.
---    The oracle is the gate-only form of the same text, not a second gate. Explicit negatives follow.
+--    The oracle is the gate-only form of the same text, not a second gate, so the equality alone cannot see a fragment both
+--    forms share: the exact count of each viewer's set and the explicit negatives that follow (a followers post for a
+--    stranger, the locked community's sample for a non-buyer, an unfinished video of another person, a deleted post and
+--    the post of a deleted community) are what pin the gate itself. The block is a VIEWER predicate and nothing more
+--    (`app.is_blocked_by_viewer`, AD-2): the blocker does not find the blocked member's post, and the blocked member
+--    still finds the blocker's, with no signal that anything is hidden.
 --
 -- 5. THE SHORT TERM (D-931). The statement with a 2-character term executes and returns zero rows (the `>= 3` clause of the
 --    predicate). The database does not pretend to enforce a minimum: the minimum of three characters is the CONTRACT's and the
@@ -54,7 +59,7 @@ begin;
 -- Fixture ids use the `24500000-0000-4000-8000-…` prefix, tenants `pgtap-feed-search` and `pgtap-feed-search-b`. Like its
 -- siblings, this file ROLLS BACK, so nothing here survives it, and the concurrent two-tenant case (EDGE-SRCH-09) is proven
 -- over HTTP in plan 12.8-04: here the two lanes run one after the other inside one transaction.
-select plan(110);
+select plan(156);
 
 -- ── fixture (as the migration role) ────────────────────────────────────────────────────────────
 select tests.tenant('pgtap-feed-search', 'Busca', '24500000-0000-4000-8000-000000000001');
@@ -455,6 +460,253 @@ select matches(current_setting('tests.plan_mod'),
   '2: …through an index of the tenant-prefixed family (which one is a cost-model fact of this database, never pinned)');
 select matches(current_setting('tests.plan_mod'), 'CTE page',
   '2: …and the ids-first shape is itself pinned: the plan holds the `CTE page`');
+
+
+-- ── 3 and 4: the rest of the fixture (as the owner; the claims of the last lane are cleared first) ──────────────────────
+-- Sorting is switched back on: the plans of block 2 were forced through an index, but the statements below return thousands of
+-- rows in the oracle form and must run with the plan the database really picks.
+reset enable_sort;
+select set_config('request.jwt.claims', '', true);
+select tests.auth_user('m4@feed-search.local', '24500000-0000-4000-8000-000000000006');
+select tests.auth_user('m5@feed-search.local', '24500000-0000-4000-8000-000000000007');
+select tests.auth_user('buyer@feed-search.local', '24500000-0000-4000-8000-000000000008');
+select tests.auth_user('nonbuyer@feed-search.local', '24500000-0000-4000-8000-000000000009');
+select tests.member('24500000-0000-4000-8000-000000000001', '24500000-0000-4000-8000-000000000006');
+select tests.member('24500000-0000-4000-8000-000000000001', '24500000-0000-4000-8000-000000000007');
+select tests.member('24500000-0000-4000-8000-000000000001', '24500000-0000-4000-8000-000000000008');
+select tests.member('24500000-0000-4000-8000-000000000001', '24500000-0000-4000-8000-000000000009');
+-- M5 blocked M4 (the block is the blocker's row only: `app.is_blocked_by_viewer` is true for the blocker looking at M4)
+insert into public.member_blocks (tenant_id, blocker_user_id, blocked_user_id) values
+  ('24500000-0000-4000-8000-000000000001', '24500000-0000-4000-8000-000000000007', '24500000-0000-4000-8000-000000000006');
+-- the store is ON for A: product P1 locks the community CL for everybody who does not hold it; the buyer holds it
+insert into public.tenant_modules (tenant_id, module_key, enabled) values ('24500000-0000-4000-8000-000000000001', 'store', true);
+insert into public.communities (id, tenant_id, created_by_user_id, name, slug, kind, position) values
+  ('24500000-0000-4000-8000-000000000c01', '24500000-0000-4000-8000-000000000001', '24500000-0000-4000-8000-000000000002', 'Trancada', 'trancada', 'organization', 0),
+  ('24500000-0000-4000-8000-000000000c02', '24500000-0000-4000-8000-000000000001', '24500000-0000-4000-8000-000000000002', 'Aberta', 'aberta', 'organization', 1);
+insert into public.communities (id, tenant_id, created_by_user_id, name, slug, kind, position, deleted_at) values
+  ('24500000-0000-4000-8000-000000000c03', '24500000-0000-4000-8000-000000000001', '24500000-0000-4000-8000-000000000002', 'Apagada', 'apagada', 'organization', 2, now());
+insert into public.store_products (id, tenant_id, created_by_user_id, name, price_cents, status) values
+  ('24500000-0000-4000-8000-000000000d01', '24500000-0000-4000-8000-000000000001', '24500000-0000-4000-8000-000000000002', 'P1', 1990, 'active');
+insert into public.store_product_communities (tenant_id, product_id, community_id) values
+  ('24500000-0000-4000-8000-000000000001', '24500000-0000-4000-8000-000000000d01', '24500000-0000-4000-8000-000000000c01');
+insert into public.store_entitlements (tenant_id, user_id, product_id, source, granted_by_user_id) values
+  ('24500000-0000-4000-8000-000000000001', '24500000-0000-4000-8000-000000000008', '24500000-0000-4000-8000-000000000d01', 'grant', '24500000-0000-4000-8000-000000000002');
+-- a ready video asset for the post `a10`
+insert into public.media_assets (id, tenant_id, owner_user_id, kind, purpose, status, mime, bytes) values
+  ('24500000-0000-4000-8000-000000000e01', '24500000-0000-4000-8000-000000000001', '24500000-0000-4000-8000-000000000003', 'video', 'post', 'ready', 'video/mp4', 1024);
+-- the gate fixture: every caption holds the ASCII-only word `zebraword` (the oracle's `ilike`), in the shapes the gate decides.
+-- `a05` is the locked community's SAMPLE: `app.feed_sample_post_ids()` is the newest `tenant`-visibility post of a locked community,
+-- and `feed_posts_community_gate` admits exactly that one row to a non-buyer, so only the statement's own `NOT_LOCKED` keeps it out
+insert into public.feed_posts (id, tenant_id, author_user_id, caption, visibility, media_kind, community_id, created_at, deleted_at) values
+  ('24500000-0000-4000-8000-000000000a01', '24500000-0000-4000-8000-000000000001', '24500000-0000-4000-8000-000000000003', 'zebraword tenant of M1', 'tenant', 'none', null, now(), null),
+  ('24500000-0000-4000-8000-000000000a02', '24500000-0000-4000-8000-000000000001', '24500000-0000-4000-8000-000000000003', 'zebraword followers of M1', 'followers', 'none', null, now(), null),
+  ('24500000-0000-4000-8000-000000000a03', '24500000-0000-4000-8000-000000000001', '24500000-0000-4000-8000-000000000006', 'zebraword by the blocked M4', 'tenant', 'none', null, now(), null),
+  ('24500000-0000-4000-8000-000000000a04', '24500000-0000-4000-8000-000000000001', '24500000-0000-4000-8000-000000000007', 'zebraword by the blocker M5', 'tenant', 'none', null, now(), null),
+  ('24500000-0000-4000-8000-000000000a05', '24500000-0000-4000-8000-000000000001', '24500000-0000-4000-8000-000000000002', 'zebraword locked sample', 'tenant', 'none', '24500000-0000-4000-8000-000000000c01', now(), null),
+  ('24500000-0000-4000-8000-000000000a06', '24500000-0000-4000-8000-000000000001', '24500000-0000-4000-8000-000000000002', 'zebraword locked older', 'community', 'none', '24500000-0000-4000-8000-000000000c01', now() - interval '1 hour', null),
+  ('24500000-0000-4000-8000-000000000a07', '24500000-0000-4000-8000-000000000001', '24500000-0000-4000-8000-000000000003', 'zebraword deleted', 'tenant', 'none', null, now(), now()),
+  ('24500000-0000-4000-8000-000000000a08', '24500000-0000-4000-8000-000000000001', '24500000-0000-4000-8000-000000000002', 'zebraword in a deleted community', 'community', 'none', '24500000-0000-4000-8000-000000000c03', now(), null),
+  ('24500000-0000-4000-8000-000000000a09', '24500000-0000-4000-8000-000000000001', '24500000-0000-4000-8000-000000000003', 'zebraword unfinished video', 'tenant', 'video', null, now(), null),
+  ('24500000-0000-4000-8000-000000000a10', '24500000-0000-4000-8000-000000000001', '24500000-0000-4000-8000-000000000003', 'zebraword ready video', 'tenant', 'video', null, now(), null),
+  ('24500000-0000-4000-8000-000000000a11', '24500000-0000-4000-8000-000000000001', '24500000-0000-4000-8000-000000000002', 'zebraword open community', 'community', 'none', '24500000-0000-4000-8000-000000000c02', now(), null),
+  ('24500000-0000-4000-8000-000000000a12', '24500000-0000-4000-8000-000000000001', '24500000-0000-4000-8000-000000000003', 'ZEBRAWORD upper', 'tenant', 'none', null, now(), null);
+insert into public.feed_post_media (tenant_id, post_id, post_media_kind, media_asset_id, kind, position) values
+  ('24500000-0000-4000-8000-000000000001', '24500000-0000-4000-8000-000000000a10', 'video', '24500000-0000-4000-8000-000000000e01', 'video', 0);
+-- tenant B: its own word, so the reverse negative has its own positive control
+insert into public.feed_posts (id, tenant_id, author_user_id, caption, visibility, media_kind, created_at) values
+  ('24500000-0000-4000-8000-000000000b11', '24500000-0000-4000-8000-000000000011', '24500000-0000-4000-8000-000000000013', 'bravoword da vizinha', 'tenant', 'none', now()),
+  ('24500000-0000-4000-8000-000000000b12', '24500000-0000-4000-8000-000000000011', '24500000-0000-4000-8000-000000000012', 'bravoword do admin', 'tenant', 'none', now());
+analyze public.feed_posts;
+
+-- the statements, built as the owner: the TERM statement and its ORACLE (the gate-only form of the SAME text with the three
+-- term clauses replaced by `true`, a limit no fixture reaches, then the `ilike` over the ASCII-only word)
+create or replace function pg_temp.oracle_sql(p_viewer uuid, p_can_moderate boolean) returns text
+language sql as $$
+  select 'select id from (' || pg_temp.search_sql('', p_viewer, p_can_moderate, true, false, true, 20000)
+         || ') q where q.caption ilike ' || quote_literal('%zebraword%')
+$$;
+do $$
+declare
+  r record;
+begin
+  for r in select * from (values
+      ('m3', '24500000-0000-4000-8000-000000000005', false), ('m2', '24500000-0000-4000-8000-000000000004', false), ('m1', '24500000-0000-4000-8000-000000000003', false), ('adm', '24500000-0000-4000-8000-000000000002', true),
+      ('m5', '24500000-0000-4000-8000-000000000007', false), ('m4', '24500000-0000-4000-8000-000000000006', false), ('buyer', '24500000-0000-4000-8000-000000000008', false), ('nonbuyer', '24500000-0000-4000-8000-000000000009', false)
+    ) v(k, uid, moderate)
+  loop
+    perform set_config('tests.t_' || r.k, pg_temp.search_sql('zebraword', r.uid::uuid, r.moderate), true);
+    perform set_config('tests.o_' || r.k, pg_temp.oracle_sql(r.uid::uuid, r.moderate), true);
+  end loop;
+end
+$$;
+select set_config('tests.x_b_zebra', pg_temp.search_sql('zebraword', '24500000-0000-4000-8000-000000000013'), true);
+select set_config('tests.x_b_bravo', pg_temp.search_sql('bravoword', '24500000-0000-4000-8000-000000000013'), true);
+select set_config('tests.x_a_zebra', pg_temp.search_sql('zebraword', '24500000-0000-4000-8000-000000000005'), true);
+select set_config('tests.x_a_bravo', pg_temp.search_sql('bravoword', '24500000-0000-4000-8000-000000000005'), true);
+select set_config('tests.x_short', pg_temp.search_sql('ze', '24500000-0000-4000-8000-000000000005'), true);
+select set_config('tests.x_short_ok', pg_temp.search_sql('zeb', '24500000-0000-4000-8000-000000000005'), true);
+select set_config('tests.x_short_marks', pg_temp.search_sql('çã', '24500000-0000-4000-8000-000000000005'), true);
+
+-- ── 3. the cross-tenant negatives ───────────────────────────────────────────────────────────────
+-- tenant B's lane: `zebraword` exists only in tenant A's posts
+select tests.as_tenant('24500000-0000-4000-8000-000000000011', '24500000-0000-4000-8000-000000000013');
+select is(tests.fs_ids(current_setting('tests.x_b_zebra')), array[]::uuid[],
+  '3: tenant B''s lane finds NOTHING of tenant A''s term through the real statement');
+select is((select count(*)::int from public.feed_posts where app.imm_unaccent(lower(caption)) like '%zebraword%'), 0,
+  '3: …and the plain read of feed_posts by the same fold counts zero rows (row-level security, not the statement, is what refuses)');
+select is(cardinality(tests.fs_ids(current_setting('tests.x_b_bravo'))), 2,
+  '3: positive control: tenant B''s own word `bravoword` finds both of tenant B''s posts in tenant B''s lane');
+select is((select count(*)::int from public.feed_posts where app.imm_unaccent(lower(caption)) like '%bravoword%'), 2,
+  '3: positive control: …and the plain read counts both');
+reset role;
+-- tenant A's lane: the same two reads return rows for the term of tenant A and nothing for tenant B's
+select tests.as_tenant('24500000-0000-4000-8000-000000000001', '24500000-0000-4000-8000-000000000005');
+select is(cardinality(tests.fs_ids(current_setting('tests.x_a_zebra'))), 6,
+  '3: positive control: tenant A''s lane finds its own term through the real statement (six posts for a stranger)');
+select cmp_ok((select count(*)::int from public.feed_posts where app.imm_unaccent(lower(caption)) like '%zebraword%'), '>=', 6,
+  '3: positive control: …and the plain read of feed_posts counts the posts RLS lets tenant A''s lane read');
+select is(tests.fs_ids(current_setting('tests.x_a_bravo')), array[]::uuid[],
+  '3: the reverse: tenant A''s lane finds NOTHING of tenant B''s term through the real statement');
+select is((select count(*)::int from public.feed_posts where app.imm_unaccent(lower(caption)) like '%bravoword%'), 0,
+  '3: …and the plain read counts zero rows');
+reset role;
+
+-- ── 4. gate equality, per viewer kind ───────────────────────────────────────────────────────────
+-- for each viewer kind the term statement returns EXACTLY the ids the gate-only form returns for the captions that hold the
+-- ASCII word (`set_eq`), so the term adds no reach; the exact counts beside each equality are the proof the oracle is not empty
+-- (a fixture that failed globally could not make an equality of two empty sets mean anything).
+select tests.as_tenant('24500000-0000-4000-8000-000000000001', '24500000-0000-4000-8000-000000000005');
+select set_eq(
+  format('select unnest(tests.fs_ids(%L))', current_setting('tests.t_m3')),
+  format('select unnest(tests.fs_ids(%L))', current_setting('tests.o_m3')),
+  '4: the stranger M3 (follows nobody): the term statement returns exactly the ids of the gate-only form');
+select is(cardinality(tests.fs_ids(current_setting('tests.o_m3'))), 6,
+  '4: …and that set holds 6 posts (the oracle is not empty)');
+reset role;
+select tests.as_tenant('24500000-0000-4000-8000-000000000001', '24500000-0000-4000-8000-000000000004');
+select set_eq(
+  format('select unnest(tests.fs_ids(%L))', current_setting('tests.t_m2')),
+  format('select unnest(tests.fs_ids(%L))', current_setting('tests.o_m2')),
+  '4: the follower M2 (follows M1): the term statement returns exactly the ids of the gate-only form');
+select is(cardinality(tests.fs_ids(current_setting('tests.o_m2'))), 7,
+  '4: …and that set holds 7 posts (the oracle is not empty)');
+reset role;
+select tests.as_tenant('24500000-0000-4000-8000-000000000001', '24500000-0000-4000-8000-000000000003');
+select set_eq(
+  format('select unnest(tests.fs_ids(%L))', current_setting('tests.t_m1')),
+  format('select unnest(tests.fs_ids(%L))', current_setting('tests.o_m1')),
+  '4: the author M1 (own followers post and own unfinished video): the term statement returns exactly the ids of the gate-only form');
+select is(cardinality(tests.fs_ids(current_setting('tests.o_m1'))), 8,
+  '4: …and that set holds 8 posts (the oracle is not empty)');
+reset role;
+select tests.as_tenant('24500000-0000-4000-8000-000000000001', '24500000-0000-4000-8000-000000000002', 'admin_tenant');
+select set_eq(
+  format('select unnest(tests.fs_ids(%L))', current_setting('tests.t_adm')),
+  format('select unnest(tests.fs_ids(%L))', current_setting('tests.o_adm')),
+  '4: the admin moderator (every live member post, locked communities open to staff): the term statement returns exactly the ids of the gate-only form');
+select is(cardinality(tests.fs_ids(current_setting('tests.o_adm'))), 9,
+  '4: …and that set holds 9 posts (the oracle is not empty)');
+reset role;
+select tests.as_tenant('24500000-0000-4000-8000-000000000001', '24500000-0000-4000-8000-000000000007');
+select set_eq(
+  format('select unnest(tests.fs_ids(%L))', current_setting('tests.t_m5')),
+  format('select unnest(tests.fs_ids(%L))', current_setting('tests.o_m5')),
+  '4: M5, who blocked M4: the term statement returns exactly the ids of the gate-only form');
+select is(cardinality(tests.fs_ids(current_setting('tests.o_m5'))), 5,
+  '4: …and that set holds 5 posts (the oracle is not empty)');
+reset role;
+select tests.as_tenant('24500000-0000-4000-8000-000000000001', '24500000-0000-4000-8000-000000000006');
+select set_eq(
+  format('select unnest(tests.fs_ids(%L))', current_setting('tests.t_m4')),
+  format('select unnest(tests.fs_ids(%L))', current_setting('tests.o_m4')),
+  '4: M4, the blocked member: the term statement returns exactly the ids of the gate-only form');
+select is(cardinality(tests.fs_ids(current_setting('tests.o_m4'))), 6,
+  '4: …and that set holds 6 posts (the oracle is not empty)');
+reset role;
+select tests.as_tenant('24500000-0000-4000-8000-000000000001', '24500000-0000-4000-8000-000000000008');
+select set_eq(
+  format('select unnest(tests.fs_ids(%L))', current_setting('tests.t_buyer')),
+  format('select unnest(tests.fs_ids(%L))', current_setting('tests.o_buyer')),
+  '4: the buyer of the locked community: the term statement returns exactly the ids of the gate-only form');
+select is(cardinality(tests.fs_ids(current_setting('tests.o_buyer'))), 8,
+  '4: …and that set holds 8 posts (the oracle is not empty)');
+reset role;
+select tests.as_tenant('24500000-0000-4000-8000-000000000001', '24500000-0000-4000-8000-000000000009');
+select set_eq(
+  format('select unnest(tests.fs_ids(%L))', current_setting('tests.t_nonbuyer')),
+  format('select unnest(tests.fs_ids(%L))', current_setting('tests.o_nonbuyer')),
+  '4: a non-buyer of the locked community: the term statement returns exactly the ids of the gate-only form');
+select is(cardinality(tests.fs_ids(current_setting('tests.o_nonbuyer'))), 6,
+  '4: …and that set holds 6 posts (the oracle is not empty)');
+reset role;
+
+-- the explicit negatives and their positive controls
+select tests.as_tenant('24500000-0000-4000-8000-000000000001', '24500000-0000-4000-8000-000000000005');
+select is(tests.fs_ids(current_setting('tests.t_m3')) @> array['24500000-0000-4000-8000-000000000a02'::uuid], false,
+  '4: the stranger does NOT find the followers post of an author they do not follow');
+select is(tests.fs_ids(current_setting('tests.t_m3')) @> array['24500000-0000-4000-8000-000000000a10'::uuid], true,
+  '4: positive control: …but finds a video post whose asset is READY');
+select is(tests.fs_ids(current_setting('tests.t_m3')) @> array['24500000-0000-4000-8000-000000000a09'::uuid], false,
+  '4: another person''s UNFINISHED video is not found by a stranger (research Assumption A4)');
+select is(tests.fs_ids(current_setting('tests.t_m3')) @> array['24500000-0000-4000-8000-000000000a07'::uuid], false,
+  '4: a deleted post is not found');
+select is(tests.fs_ids(current_setting('tests.t_m3')) @> array['24500000-0000-4000-8000-000000000a08'::uuid], false,
+  '4: a post of a deleted community is not found');
+reset role;
+select tests.as_tenant('24500000-0000-4000-8000-000000000001', '24500000-0000-4000-8000-000000000004');
+select is(tests.fs_ids(current_setting('tests.t_m2')) @> array['24500000-0000-4000-8000-000000000a02'::uuid], true,
+  '4: positive control: the follower finds the followers post');
+reset role;
+select tests.as_tenant('24500000-0000-4000-8000-000000000001', '24500000-0000-4000-8000-000000000003');
+select is(tests.fs_ids(current_setting('tests.t_m1')) @> array['24500000-0000-4000-8000-000000000a09'::uuid], true,
+  '4: the author finds their OWN unfinished video (research Assumption A4)');
+select is(tests.fs_ids(current_setting('tests.t_m1')) @> array['24500000-0000-4000-8000-000000000a07'::uuid], false,
+  '4: …but not their own deleted post');
+reset role;
+select tests.as_tenant('24500000-0000-4000-8000-000000000001', '24500000-0000-4000-8000-000000000002', 'admin_tenant');
+select is(tests.fs_ids(current_setting('tests.t_adm')) @> array['24500000-0000-4000-8000-000000000a09'::uuid], false,
+  '4: a moderator does NOT find another person''s unfinished video either');
+select is(tests.fs_ids(current_setting('tests.t_adm')) @> array['24500000-0000-4000-8000-000000000a07'::uuid, '24500000-0000-4000-8000-000000000a08'::uuid]::uuid[], false,
+  '4: …nor a deleted post or the post of a deleted community');
+select is(tests.fs_ids(current_setting('tests.t_adm')) @> array['24500000-0000-4000-8000-000000000a02'::uuid, '24500000-0000-4000-8000-000000000a05'::uuid], true,
+  '4: positive control: …but finds a followers post and the locked community''s sample (staff are never locked out)');
+reset role;
+select tests.as_tenant('24500000-0000-4000-8000-000000000001', '24500000-0000-4000-8000-000000000009');
+select is(tests.fs_ids(current_setting('tests.t_nonbuyer')) @> array['24500000-0000-4000-8000-000000000a05'::uuid], false,
+  '4: the non-buyer does NOT find the locked community''s sample post, though row-level security admits it');
+select is(tests.fs_ids(current_setting('tests.t_nonbuyer')) @> array['24500000-0000-4000-8000-000000000a06'::uuid], false,
+  '4: …nor the community''s older post');
+reset role;
+select tests.as_tenant('24500000-0000-4000-8000-000000000001', '24500000-0000-4000-8000-000000000008');
+select is(tests.fs_ids(current_setting('tests.t_buyer')) @> array['24500000-0000-4000-8000-000000000a05'::uuid, '24500000-0000-4000-8000-000000000a06'::uuid], true,
+  '4: positive control: the buyer finds both posts of the locked community');
+reset role;
+select tests.as_tenant('24500000-0000-4000-8000-000000000001', '24500000-0000-4000-8000-000000000007');
+select is(tests.fs_ids(current_setting('tests.t_m5')) @> array['24500000-0000-4000-8000-000000000a03'::uuid], false,
+  '4: M5, who blocked M4, does NOT find M4''s post');
+select is(tests.fs_ids(current_setting('tests.t_m5')) @> array['24500000-0000-4000-8000-000000000a04'::uuid], true,
+  '4: positive control: …and finds their own post');
+reset role;
+select tests.as_tenant('24500000-0000-4000-8000-000000000001', '24500000-0000-4000-8000-000000000006');
+select is(tests.fs_ids(current_setting('tests.t_m4')) @> array['24500000-0000-4000-8000-000000000a04'::uuid], true,
+  '4: M4, the blocked member, still finds the blocker''s post: the block is a viewer predicate and leaves no signal (AD-2)');
+select is(tests.fs_ids(current_setting('tests.t_m4')) @> array['24500000-0000-4000-8000-000000000a03'::uuid], true,
+  '4: …and their own post');
+reset role;
+
+-- ── 5. the short term ───────────────────────────────────────────────────────────────────────────
+-- the minimum of three characters is the CONTRACT's and the ROUTE's (`q_too_short`); the database does not enforce it. What is
+-- pinned here is that the statement with fewer is SAFE if it is ever reached: the `>= 3` clause of the predicate returns zero rows.
+select tests.as_tenant('24500000-0000-4000-8000-000000000001', '24500000-0000-4000-8000-000000000005');
+select lives_ok(format('select tests.fs_ids(%L)', current_setting('tests.x_short')),
+  '5: the statement with a 2-character term executes');
+select is(tests.fs_ids(current_setting('tests.x_short')), array[]::uuid[],
+  '5: …and returns zero rows (the `>= 3` clause), though `ze` is a substring of the fixture''s captions');
+select is(tests.fs_ids(current_setting('tests.x_short_marks')), array[]::uuid[],
+  '5: …a 2-character term of accented letters folds to two characters and returns zero rows too');
+select cmp_ok(cardinality(tests.fs_ids(current_setting('tests.x_short_ok'))), '>', 0,
+  '5: positive control: the 3-character term `zeb` returns rows in the same lane');
+reset role;
 
 select * from finish();
 rollback;
