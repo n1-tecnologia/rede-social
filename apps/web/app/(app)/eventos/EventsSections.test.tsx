@@ -359,6 +359,10 @@ describe('EventsSections — the Em breve card (10.2-14, D-784, D-785)', () => {
     });
 
   it('the tracer: the Em breve tag with the Clock and the live price-first note inside ONE link', () => {
+    // The seed sits exactly on a minute boundary (13 min to the opening), so any real time that passes between the mount
+    // and the read tips the count to 12 min; a slow runner did exactly that (CI, 2026-12-01). The clock stands still.
+    vi.useFakeTimers();
+    vi.setSystemTime(Date.parse(SEED));
     render(<EventsSections tenantName={TENANT} initial={{ mine: [], others: [view()] }} />);
     const [item] = within(gallery(sections.others.title ?? '')).getAllByRole('listitem');
     const tag = within(item as HTMLElement).getByTestId('event-poster-tag');

@@ -239,6 +239,18 @@ analyze public.feed_posts;
 -- the join estimate of the real statement reads the statistics of the author's `memberships` row and its profile too
 analyze public.memberships;
 analyze public.member_profiles;
+-- the other tables the statement joins (the locked-community fragment, the viewer's likes, the previews, the media, the story
+-- rings) carry no statistics on a freshly reset database (CI runs this file before any seed), and the planner then chose a
+-- bitmap scan on feed_posts_tenant_author_idx plus a sort instead of the created_at index (CI, 2026-12-01). A local database
+-- passed only because autovacuum had already visited them. The analyzes roll back with the file.
+analyze public.communities;
+analyze public.feed_likes;
+analyze public.feed_link_previews;
+analyze public.feed_post_media;
+analyze public.media_assets;
+analyze public.stories;
+analyze public.story_highlight_items;
+analyze public.story_highlights;
 
 -- the statement text, one builder (owner context: temp functions are not callable from the lane). `pin_projection` is the
 -- feed projection with PIN_COLUMNS; `pin_where` the base conditions plus the author-grid predicate.
