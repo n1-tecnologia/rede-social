@@ -55,6 +55,17 @@ export interface TopBarProps {
   layout?: PhoneLayout;
 }
 
+/**
+ * Phase 12.8 (UI-D-923): the wrapper and the slot cluster for a bar of four or fewer slots (today's
+ * classes, byte for byte) and for five or more (the dense ladder). Literal strings, never built, so
+ * Tailwind sees every class.
+ */
+const BAR_CLASSES = 'flex h-12 items-center justify-between px-4';
+const BAR_CLASSES_DENSE = 'flex h-12 items-center justify-between px-2 min-[360px]:px-4';
+const CLUSTER_CLASSES = 'flex shrink-0 items-center gap-1 min-[360px]:gap-3';
+const CLUSTER_CLASSES_DENSE =
+  'flex shrink-0 items-center gap-0 min-[360px]:gap-1 min-[376px]:gap-2 min-[396px]:gap-3';
+
 /** The separator between the brand and the area's name: a glyph, not copy (never translated). */
 const AREA_SEPARATOR = '· ';
 
@@ -69,11 +80,40 @@ const slotLinkClasses =
  * way the home link's accessible name is the display name exactly once (the img's alt, or the text).
  * The right side's geometry is fixed (slots then avatar) so the bar never reflows when later
  * modules declare slots; the brand is the only flexible element (the logo box caps at 120px, the
- * name truncates). Its gap is `gap-1` below 360px and `gap-3` from 360px (UI-D-423): at 320px four
- * 44px slots (Reels, Loja, Notificações, Suporte) plus the avatar ring with `gap-3` would leave the
- * home link 28px; with `gap-1` every slot keeps its 44px target and the home link keeps 44px. The home link never narrows under 44px (`min-w-11`, the slots' tap target): a
+ * name truncates). The home link never narrows under 44px (`min-w-11`, the slots' tap target): a
  * square logo alone is only 28px wide. Hidden on desktop (`md:hidden`) — the rail carries the same
  * information there.
+ *
+ * How many slots the bar draws (Phase 12.8, UI-D-923). The default top row is Lupa, Notificações and
+ * Suporte (three slots) plus the avatar: the Reels is a TAB and the Loja a bottom-bar tab
+ * (`withPhoneTabSlots`), so neither sits at the top. The "Menu do app" editor lets the administrator
+ * put at most two items of their own at the top (the lupa being one that may take those places), so
+ * through the editor the row is at most four. FIVE arises in exactly one way: a phone menu saved
+ * before the lupa existed that names two top items and not the lupa, where `phoneChrome` appends the
+ * unnamed lupa after them. Six or more is UNREACHABLE (two named items, the unnamed lupa and the two
+ * counter slots make five), so no wider step exists and no editor warning is needed.
+ *
+ * The geometry is chosen by `barSlots.length`, as plain string constants (no `cn`, so no class is
+ * merged or reordered). With FOUR OR FEWER slots the classes are the ones the bar always had: `px-4`
+ * and `gap-1` below 360px, `gap-3` from 360px. With FIVE OR MORE the dense ladder applies. Each
+ * target stays 44px (`h-11 w-11`). The home link's width is
+ * `W - 2 * padding - (n * 44 + 36 + n * gap)` (36 is the avatar ring):
+ *
+ * | W (px)     | padding | gap | n = 3 | n = 4 | n = 5 |
+ * | ---------- | ------- | --- | ----- | ----- | ----- |
+ * | 320        | 16 / 8  | 4 / 0 | 108 | 60    | 48    |
+ * | 359        | 16 / 8  | 4 / 0 | 147 | 99    | 87    |
+ * | 360        | 16      | 12 / 4 | 124 | 68   | 52    |
+ * | 375        | 16      | 12 / 4 | 139 | 83   | 67    |
+ * | 376        | 16      | 12 / 8 | 140 | 84   | 48    |
+ * | 390        | 16      | 12 / 8 | 154 | 98   | 62    |
+ * | 396        | 16      | 12 / 12 | 160 | 104 | 48    |
+ * | 412        | 16      | 12 / 12 | 176 | 120 | 64    |
+ *
+ * (padding and gap read "four or fewer / five or more" where two values are shown). At 320px the
+ * dense bar's `gap-0` leaves the 44px targets abutting and the 24px glyphs 20px apart. The contract
+ * guarantees the home link's 44px tap target, never a wide wordmark's legibility: a 176 x 40
+ * wordmark drawn `object-contain` shrinks to about 48 x 11px at 320px, and a square logo stays whole.
  *
  * `data-shell-topbar` is what tokens.css hides while a full-screen surface declares
  * `data-shell-hide="chrome"` (the story viewer); `data-shell-brand` marks the home link for tests.
@@ -106,6 +146,8 @@ export function TopBar({
   // 2026-10-28: a `phoneTab` slot (the Loja) is the BottomNav's; the bar and its menus leave it out.
   // 2026-11-05: the administrator may move items here, tabs included, or out (`phoneChrome`).
   const barSlots = phoneChrome(tabs ?? [], slots, layout).top;
+  // Phase 12.8 (UI-D-923): five or more slots take the dense ladder; four or fewer keep today's classes.
+  const dense = barSlots.length >= 5;
 
   // UI-D-423: the lookup reads the slots too, so a media entry that yielded its tab (Reels while
   // Cursos is a tab) still owns the screen when reached from its TopBar slot.
@@ -116,7 +158,7 @@ export function TopBar({
       data-shell-topbar
       className="fixed inset-x-0 top-0 z-50 border-b border-border bg-bg-secondary pt-[var(--safe-top)] md:hidden"
     >
-      <div className="flex h-12 items-center justify-between px-4">
+      <div className={dense ? BAR_CLASSES_DENSE : BAR_CLASSES}>
         <div className="flex min-w-0 items-center gap-2">
           <Link href="/inicio" data-shell-brand className="flex h-11 min-w-11 items-center">
             <TenantLogo logoUrl={brand.logoUrl} displayName={brand.displayName} size="topbar" />
@@ -141,7 +183,7 @@ export function TopBar({
             pathname={pathname}
           />
         ) : (
-          <div data-shell-slots className="flex shrink-0 items-center gap-1 min-[360px]:gap-3">
+          <div data-shell-slots className={dense ? CLUSTER_CLASSES_DENSE : CLUSTER_CLASSES}>
             {barSlots.map((slot) => {
               const Icon = iconFor(slot.icon);
               const active = isNavItemActive(pathname, slot.href);

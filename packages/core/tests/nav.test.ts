@@ -6,6 +6,7 @@ import {
   PackageCheck,
   Radio,
   Route,
+  Search,
   ShoppingBag,
   SlidersHorizontal,
   TrendingUp,
@@ -625,6 +626,9 @@ describe('phoneChrome and withPhoneLayout (2026-11-05: the phone menu the admini
 describe('iconFor (serialisable icon names → lucide components)', () => {
   it('maps the known names and falls back to a neutral glyph without throwing', () => {
     expect(iconFor('bell')).toBe(Bell);
+    // Phase 12.8 (UI-D-922): the feed's lupa slot has its own glyph, not the neutral fallback.
+    expect(iconFor('search')).toBe(Search);
+    expect(iconFor('search')).not.toBe(iconFor('unknown-name'));
     expect(iconFor('unknown-icon')).toBe(LayoutGrid);
     expect(iconFor('nope')).toBe(LayoutGrid);
     expect(() => iconFor('')).not.toThrow();

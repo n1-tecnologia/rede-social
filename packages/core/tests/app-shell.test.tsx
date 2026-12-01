@@ -9,6 +9,7 @@ import {
   HomeSlots,
   type NavLabels,
   type NavModule,
+  withPhoneLayout,
   withPhoneTabSlots,
   withRailMainSlots,
   withTabDots,
@@ -857,5 +858,194 @@ describe('HomeSlots (D-42)', () => {
     const texts = [...container.querySelectorAll('p')].map((p) => p.textContent);
     expect(texts).toEqual(['primeiro', 'segundo']);
     expect(screen.queryByText('vazio')).not.toBeInTheDocument();
+  });
+});
+
+/**
+ * Phase 12.8 (UI-D-922, UI-D-923): the lupa is the feed's TopBar slot (`search`, order 8). The default
+ * phone top row is Lupa, Notificações and Suporte (three slots), the editor's maximum is four, and
+ * five arises only from a menu saved before the phase that names two top items and not the lupa; the
+ * dense ladder (padding and gap by width) exists for that one case, and a bar of four or fewer keeps
+ * today's classes byte for byte.
+ */
+describe('the TopBar by the number of slots it draws (12.8-07, UI-D-923)', () => {
+  const FOUR_WRAPPER = 'flex h-12 items-center justify-between px-4';
+  const DENSE_WRAPPER = 'flex h-12 items-center justify-between px-2 min-[360px]:px-4';
+  const FOUR_CLUSTER = 'flex shrink-0 items-center gap-1 min-[360px]:gap-3';
+  const DENSE_CLUSTER =
+    'flex shrink-0 items-center gap-0 min-[360px]:gap-1 min-[376px]:gap-2 min-[396px]:gap-3';
+
+  const modules: NavModule[] = [
+    {
+      key: 'communities',
+      nav: { label: 'Comunidades', icon: 'users', href: '/comunidades', order: 20 },
+    },
+    {
+      key: 'courses',
+      nav: {
+        placement: 'tab',
+        label: 'Cursos',
+        icon: 'graduation-cap',
+        href: '/cursos',
+        order: 30,
+      },
+    },
+    {
+      key: 'reels',
+      nav: {
+        placement: 'tab',
+        label: 'Reels',
+        icon: 'film',
+        href: '/reels',
+        order: 30,
+        chrome: 'media',
+        yieldsTabTo: ['courses'],
+        topbarOrder: 1,
+      },
+    },
+    {
+      key: 'store',
+      nav: { placement: 'topbar', label: 'Loja', icon: 'shopping-bag', href: '/loja', order: 5 },
+    },
+    {
+      key: 'feed',
+      nav: { placement: 'topbar', label: 'Buscar', icon: 'search', href: '/busca', order: 8 },
+    },
+    {
+      key: 'notifications',
+      nav: {
+        placement: 'topbar',
+        label: 'Notificações',
+        icon: 'bell',
+        href: '/notificacoes',
+        order: 10,
+        badge: 'unreadNotifications',
+      },
+    },
+    {
+      key: 'chat',
+      nav: {
+        placement: 'topbar',
+        label: 'Suporte',
+        icon: 'message-circle',
+        href: '/chat',
+        order: 20,
+        badge: 'unreadConversations',
+      },
+    },
+  ];
+  const base = () => buildNav(modules, labels);
+  // The default: the Reels is a tab and the Loja a bottom-bar tab, so the top row is three slots.
+  const threeSlots = () => withPhoneTabSlots(base(), ['store']);
+  // The editor's maximum: one named top item (the Loja) plus the lupa and the two counters.
+  const fourSlots = () => withPhoneLayout(base(), { bar: [], top: ['store'], hidden: [] });
+  // The one reachable five: two named top items and the unnamed lupa appended after them.
+  const fiveSlots = () => withPhoneLayout(base(), { bar: [], top: ['reels', 'store'], hidden: [] });
+
+  const parts = (container: HTMLElement) => {
+    const cluster = container.querySelector('header [data-shell-slots]') as HTMLElement;
+    return { cluster, wrapper: cluster.parentElement as HTMLElement };
+  };
+  const slotKeys = (cluster: HTMLElement) =>
+    [...cluster.querySelectorAll('a[data-slot]')].map((a) => a.getAttribute('data-slot'));
+
+  it('five slots (a menu saved before the phase): the dense ladder, every target 44px, the home link keeps its width, the slots in the bootstrap order', () => {
+    const { container } = render(shell({ nav: fiveSlots() }));
+    const { cluster, wrapper } = parts(container);
+    expect(slotKeys(cluster)).toEqual(['reels', 'store', 'feed', 'notifications', 'chat']);
+    expect(wrapper.getAttribute('class')).toBe(DENSE_WRAPPER);
+    expect(cluster.getAttribute('class')).toBe(DENSE_CLUSTER);
+    for (const slot of cluster.querySelectorAll('a[data-slot]')) {
+      expect(slot).toHaveClass('h-11', 'w-11');
+    }
+    expect(container.querySelector('header [data-shell-brand]')).toHaveClass('min-w-11');
+  });
+
+  it('four slots (the editor maximum): today wrapper and cluster classes, byte for byte', () => {
+    const { container } = render(shell({ nav: fourSlots() }));
+    const { cluster, wrapper } = parts(container);
+    expect(slotKeys(cluster)).toEqual(['store', 'feed', 'notifications', 'chat']);
+    expect(wrapper.getAttribute('class')).toBe(FOUR_WRAPPER);
+    expect(cluster.getAttribute('class')).toBe(FOUR_CLUSTER);
+  });
+
+  it('three slots (the default): Lupa, Notificações, Suporte with today classes, byte for byte', () => {
+    const { container } = render(shell({ nav: threeSlots() }));
+    const { cluster, wrapper } = parts(container);
+    expect(slotKeys(cluster)).toEqual(['feed', 'notifications', 'chat']);
+    expect(wrapper.getAttribute('class')).toBe(FOUR_WRAPPER);
+    expect(cluster.getAttribute('class')).toBe(FOUR_CLUSTER);
+  });
+
+  it('empty: a bar with no slot draws the avatar alone and the class choice does not throw', () => {
+    const { container } = render(shell());
+    const { cluster, wrapper } = parts(container);
+    expect(slotKeys(cluster)).toEqual([]);
+    expect(wrapper.getAttribute('class')).toBe(FOUR_WRAPPER);
+    expect(cluster.querySelector('a[href="/perfil"]')).not.toBeNull();
+  });
+
+  /**
+   * The UI-SPEC budget as arithmetic, read off the classes the bar renders: padding and gap at a
+   * width are the last class whose `min-[Npx]` breakpoint is at or under it; the home link is what
+   * is left of the row after the padding, n targets of 44px, the 36px avatar and n gaps.
+   */
+  describe('the home link width by width (precision, the breakpoints at one pixel under and at)', () => {
+    const at = (classes: string, prop: 'px' | 'gap', width: number) => {
+      let value: number | null = null;
+      let from = -1;
+      for (const token of classes.split(' ')) {
+        const m = token.match(/^(?:min-\[(\d+)px\]:)?(px|gap)-(\d+)$/);
+        if (!m || m[2] !== prop) continue;
+        const breakpoint = m[1] ? Number(m[1]) : 0;
+        if (breakpoint <= width && breakpoint >= from) {
+          from = breakpoint;
+          value = Number(m[3]) * 4;
+        }
+      }
+      if (value === null) throw new Error(`no ${prop} class at ${width}`);
+      return value;
+    };
+    const homeWidth = (nav: ReturnType<typeof base>, n: number, width: number) => {
+      const { container } = render(shell({ nav }));
+      const { cluster, wrapper } = parts(container);
+      expect(slotKeys(cluster)).toHaveLength(n);
+      const padding = at(wrapper.getAttribute('class') ?? '', 'px', width);
+      const gap = at(cluster.getAttribute('class') ?? '', 'gap', width);
+      cleanup();
+      return width - 2 * padding - (n * 44 + 36 + n * gap);
+    };
+
+    it('n = 5: at least 48px at every width, the numbers of the table', () => {
+      const table: Record<number, number> = {
+        320: 48,
+        359: 87,
+        360: 52,
+        375: 67,
+        376: 48,
+        390: 62,
+        395: 67,
+        396: 48,
+        412: 64,
+        430: 82,
+      };
+      for (const [width, expected] of Object.entries(table)) {
+        const got = homeWidth(fiveSlots(), 5, Number(width));
+        expect(got, `${width}px`).toBe(expected);
+        expect(got, `${width}px`).toBeGreaterThanOrEqual(48);
+      }
+    });
+
+    it('n = 4: 60, 68 and 98px at 320, 360 and 390 (unchanged)', () => {
+      expect(homeWidth(fourSlots(), 4, 320)).toBe(60);
+      expect(homeWidth(fourSlots(), 4, 360)).toBe(68);
+      expect(homeWidth(fourSlots(), 4, 390)).toBe(98);
+    });
+
+    it('n = 3: 108, 124 and 154px at 320, 360 and 390 (the default bar)', () => {
+      expect(homeWidth(threeSlots(), 3, 320)).toBe(108);
+      expect(homeWidth(threeSlots(), 3, 360)).toBe(124);
+      expect(homeWidth(threeSlots(), 3, 390)).toBe(154);
+    });
   });
 });

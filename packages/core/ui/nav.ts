@@ -28,6 +28,7 @@ import {
   Radio,
   Route,
   ScrollText,
+  Search,
   Settings,
   ShieldCheck,
   ShoppingBag,
@@ -548,6 +549,8 @@ const ICONS: Record<string, LucideIcon> = {
   users: Users,
   'calendar-days': CalendarDays,
   bell: Bell,
+  // Phase 12.8 (UI-D-922): the feed's magnifier slot in the top bar.
+  search: Search,
   'message-circle': MessageCircle,
   sparkles: Sparkles,
   'building-2': Building2,
