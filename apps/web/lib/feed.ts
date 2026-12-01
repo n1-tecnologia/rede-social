@@ -27,6 +27,7 @@ import {
 import { redirect } from 'next/navigation';
 import { apiFetch } from '@/lib/api';
 import { ApiClientError, bootstrapRedirectPath } from '@/lib/bootstrap';
+import { isSearchableTerm } from '@/lib/search-term';
 
 /**
  * The two access words the post read understands, found BY NAME in the shared list (09-11, UI-D-500,
@@ -88,6 +89,11 @@ async function apiError(res: Response): Promise<ApiClientError> {
  * grid: the `author.membershipId` every post already carries. Like the three above it is a FILTER and
  * never an authorisation: the API decides, before any post is read, whether this viewer may open that
  * member's grid (open, locked behind a follow, hidden), whatever the id says.
+ *
+ * `q` (12.8, D-931, D-943) narrows the SAME endpoint to the posts whose legend contains a term. Like the
+ * others it is a FILTER and never an authorisation: the API decides who sees what. The term travels in
+ * the query string of `GET /v1/feed`, the residual the owner accepted in D-943, and is only ever set by
+ * a caller that already checked `isSearchableTerm`.
  */
 export type FeedQueryInput = {
   cursor?: string;
@@ -96,6 +102,7 @@ export type FeedQueryInput = {
   media?: 'video';
   scope?: 'explorar';
   authorId?: string;
+  q?: string;
 };
 
 /**
@@ -113,6 +120,7 @@ export async function getFeed(query: FeedQueryInput = {}): Promise<FeedPage> {
   if (query.media) search.set('media', query.media);
   if (query.scope) search.set('scope', query.scope);
   if (query.authorId) search.set('authorId', query.authorId);
+  if (query.q) search.set('q', query.q);
 
   const res = await apiFetch(`/v1/feed?${search.toString()}`);
   if (!res.ok) throw await apiError(res);
@@ -197,6 +205,32 @@ export async function loadProfileGrid(membershipId: string): Promise<ProfileGrid
 
   if (path) redirect(path);
   return result;
+}
+
+/**
+ * The four answers of the search page (12.8, D-938, SRCH-18). The web NEVER decides an audience,
+ * re-sorts or re-counts: it only draws what the API returned.
+ *
+ * - `ok`: page one (a 200), possibly with no items.
+ * - `hint`: the term is not searchable (decided here, with no call) or the API refused it with a 400,
+ *   which includes an API older than this web that does not know the key `q`.
+ * - `absent`: 404, the module is off (or a flag flip).
+ * - `unavailable`: a transport or 5xx failure.
+ */
+export type SearchPageResult =
+  | { status: 'ok'; page: FeedPage }
+  | { status: 'hint' }
+  | { status: 'absent' }
+  | { status: 'unavailable' };
+
+/**
+ * `GET /v1/feed?q=&limit=` (12.8, D-931, D-938) turned into the search page's four states. A term that
+ * is not searchable returns `hint` WITHOUT calling the API.
+ */
+export async function loadSearchPage(term: string): Promise<SearchPageResult> {
+  if (!isSearchableTerm(term)) return { status: 'hint' };
+  const page = await getFeed({ q: term, limit: FEED_PAGE_SIZE });
+  return { status: 'ok', page };
 }
 
 /**

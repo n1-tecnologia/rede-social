@@ -1,9 +1,18 @@
 import { ACCESS_REFUSALS } from '@rede-social/contracts/access';
+import { FEED_PAGE_SIZE } from '@rede-social/module-feed/contracts';
 import { redirect } from 'next/navigation';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { apiFetch } from '@/lib/api';
 import { ApiClientError } from '@/lib/bootstrap';
-import { getAuthorCount, getFeed, loadPost, loadProfileGrid, pinPost, unpinPost } from './feed';
+import {
+  getAuthorCount,
+  getFeed,
+  loadPost,
+  loadProfileGrid,
+  loadSearchPage,
+  pinPost,
+  unpinPost,
+} from './feed';
 
 /**
  * 09-11 (D-469, UI-D-499, T-09-38): `loadPost` and the 403 a stranger gets on a followers-only member
@@ -246,6 +255,52 @@ describe('loadProfileGrid - the four answers', () => {
     await expect(loadProfileGrid(TARGET)).rejects.toThrow(/^redirect:/);
     expect(redirect).toHaveBeenCalledTimes(1);
   });
+});
+
+/**
+ * 12.8 (SRCH-17, SRCH-18; D-931, D-938, D-943): `q` rides the feed fetch only when a caller sets it, and
+ * `loadSearchPage` turns the API's answers into four states.
+ */
+describe('getFeed - the search term', () => {
+  it('Q1: q rides the query string beside the page size', async () => {
+    vi.mocked(apiFetch).mockResolvedValue(json({ items: [], nextCursor: null }, 200));
+    await getFeed({ q: 'café', limit: 10 });
+    const url = requestedUrl();
+    expect(url.pathname).toBe('/v1/feed');
+    expect(url.searchParams.get('q')).toBe('café');
+    expect(url.searchParams.get('limit')).toBe('10');
+  });
+
+  it.each([[undefined], ['']])(
+    'Q2: q = %j adds no q key, the request is the old one',
+    async (q) => {
+      vi.mocked(apiFetch).mockResolvedValue(json({ items: [], nextCursor: null }, 200));
+      await getFeed({ q, authorId: TARGET });
+      expect(vi.mocked(apiFetch).mock.calls[0]?.[0]).toBe(
+        `/v1/feed?limit=${FEED_PAGE_SIZE}&authorId=${TARGET}`,
+      );
+    },
+  );
+});
+
+describe('loadSearchPage - the happy path', () => {
+  it('Q3: a searchable term is ok with the parsed page and sends q', async () => {
+    vi.mocked(apiFetch).mockResolvedValue(json({ items: [], nextCursor: 'opaque' }, 200));
+    await expect(loadSearchPage('ioga')).resolves.toEqual({
+      status: 'ok',
+      page: { items: [], nextCursor: 'opaque' },
+    });
+    expect(requestedUrl().searchParams.get('q')).toBe('ioga');
+    expect(apiFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([[''], ['ab'], ['a\u0301b\u0301']])(
+    'Q4: the term %j is a hint and the API is never called',
+    async (term) => {
+      await expect(loadSearchPage(term)).resolves.toEqual({ status: 'hint' });
+      expect(apiFetch).not.toHaveBeenCalled();
+    },
+  );
 });
 
 describe('getAuthorCount - the four answers', () => {
