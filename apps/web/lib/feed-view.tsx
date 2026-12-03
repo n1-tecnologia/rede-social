@@ -102,6 +102,22 @@ function formatBytes(bytes: number | null): string | null {
 }
 
 /**
+ * One attached file as its download row describes it: the filename, "PDF", the formatted size and the
+ * row's accessible name. The card's attachment rows and, since 2026-12-01, the community page's
+ * "Documentos" tab share it, so the two never word a file differently.
+ */
+export function attachmentDescriptor(item: PostMediaItem, tf: Translator): AttachmentDescriptor {
+  const filename = item.filename ?? '';
+  return {
+    assetId: item.assetId,
+    filename,
+    typeLabel: tf(`attachment.type.${attachmentKindFor(item.mime)}`),
+    sizeLabel: formatBytes(item.bytes),
+    downloadLabel: tf('attachment.download', { name: filename }),
+  };
+}
+
+/**
  * The post's media band, resolved for the presentational card (04-04): the gallery in `position`
  * order with its per-slide labels already interpolated, the attachment rows with their formatted
  * sizes, and — only on the video branch — the ALREADY-CREATED `FeedVideo` element.
@@ -133,16 +149,7 @@ function postMediaView(post: FeedPost, tf: Translator): PostCardMediaView {
     ),
     attachments: post.media
       .filter((item) => item.kind === 'file')
-      .map((item): AttachmentDescriptor => {
-        const filename = item.filename ?? '';
-        return {
-          assetId: item.assetId,
-          filename,
-          typeLabel: tf(`attachment.type.${attachmentKindFor(item.mime)}`),
-          sizeLabel: formatBytes(item.bytes),
-          downloadLabel: tf('attachment.download', { name: filename }),
-        };
-      }),
+      .map((item) => attachmentDescriptor(item, tf)),
     // Instagram style (2026-10-05): the video at its own proportion, edge to edge, with the vendor's
     // bar (2026-11-18) that handles its own taps on the video; one tap pauses, two like. The stored
     // size is the frame's ratio from the first paint.

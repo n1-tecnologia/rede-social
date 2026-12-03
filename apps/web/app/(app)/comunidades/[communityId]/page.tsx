@@ -23,9 +23,11 @@ import { readAdminIconChoice } from '@/lib/admin-icon-cookie';
 import { loadAuthorInstagrams, withAuthorInstagrams } from '@/lib/author-instagram';
 import { requireBootstrap } from '@/lib/bootstrap';
 import { communityRelation, loadCommunity } from '@/lib/communities';
+import { inCommunityTab, parseCommunityTab } from '@/lib/community-tabs';
 import { loadFeed } from '@/lib/feed';
 import { postAdminLabel, postCardView } from '@/lib/feed-view';
 import { canBrowseMemberDirectory } from '@/lib/member-directory';
+import { gridTileView, type TileTranslator } from '@/lib/profile-grid-view';
 import {
   feedCommentsProps,
   postCardLabels,
@@ -46,6 +48,7 @@ import {
 import { getHostTenant, primaryHostOrigin } from '@/lib/tenant-host';
 import { CommunityMenu } from './CommunityMenu';
 import { CommunityPosts } from './CommunityPosts';
+import { CommunityTabs } from './CommunityTabs';
 import { DeleteCommunityControl } from './DeleteCommunityControl';
 import { LockedCommunity } from './LockedCommunity';
 import { ReactivateCommunity } from './ReactivateCommunity';
@@ -119,7 +122,8 @@ export default async function CommunityPage({
   searchParams,
 }: {
   params: Promise<{ communityId: string }>;
-  searchParams: Promise<{ exclusivo?: string | string[] }>;
+  /** 2026-12-01: `aba` is the tab under the highlights (`lib/community-tabs.ts`); absent, the feed. */
+  searchParams: Promise<{ exclusivo?: string | string[]; aba?: string | string[] }>;
 }) {
   const hostTenant = await getHostTenant();
   if (hostTenant.mode === 'platform') redirect('/inicio');
@@ -301,6 +305,9 @@ export default async function CommunityPage({
   ]);
   const now = Date.now();
   const { media, ...card } = postCardLabels(tf);
+  // 2026-12-01: the tabs' tiles are the profile grid's (12.6), named with the profile's own words.
+  const tp = await getTranslations('profile');
+  const tile: TileTranslator = (key, values) => tp(key as never, values as never);
   // 10-14 (carry-forward of 10-11): a post inside a MEMBER community leaves that community, not "Explorar"
   // (D-702: it was never in Início or Explorar), so the author's delete body and the moderator's removal
   // body name the community. The organization's community keeps the shipped wording.
@@ -551,84 +558,143 @@ export default async function CommunityPage({
         </section>
       ) : null}
 
-      {/* The prototype's hairline between the container's own chrome and its content. */}
-      <div aria-hidden className="h-px bg-border" />
-
-      {/* No side gutter: the posts run edge to edge like Início's timeline (the REINE layout,
-          2026-10-02), 12px of page ground under the hairline; the feed keeps its own empty and
-          error cards inset. */}
-      <div className="pt-3 pb-6">
-        <CommunityPosts
-          initialItems={
-            page === null
-              ? []
-              : page.items.map((post) =>
-                  postCardView(
-                    post,
-                    now,
-                    tf,
-                    shareOrigin,
-                    bootstrap.tenant.timezone,
-                    postAdminLabel(post, tf),
-                    adminIcon,
-                    instagrams,
-                  ),
-                )
-          }
-          initialCursor={page?.nextCursor ?? null}
-          initialError={page === null}
-          // UI-D-44 / UI-D-37 / UI-D-710: the API's `viewer.actions.post` (the Escopo seam) AND the
-          // status. An archived community offers no compose entry at all — not a disabled one.
-          canPost={!archived && viewer.actions.post}
-          captionTruncateAt={FEED_CAPTION_TRUNCATE_AT}
-          createHref={`/criar?comunidade=${community.id}`}
-          locale={locale}
-          onLoadMore={loadMoreCommunityPostsAction.bind(null, community.id)}
-          onRefresh={refreshCommunityPostsAction.bind(null, community.id)}
-          onLike={likePostAction}
-          onUnlike={unlikePostAction}
-          comments={{
-            title: tf('comments.title'),
-            ...feedCommentsProps(locale, tf, bootstrap, await getTranslations('moderation')),
-          }}
-          share={{
-            title: bootstrap.tenant.displayName,
-            copied: tf('share.copied'),
-            error: tf('errors.generic'),
-          }}
-          menu={{
-            labels: postMenuLabelsFor(community.kind),
-            deletedLabel: tf('toasts.deleted'),
-            removedLabel: tf('toasts.removed'),
-            onDelete: deletePostAction,
-            safety: postMenuSafety(bootstrap),
-          }}
-          reels={reels}
-          communityId={community.id}
-          labels={{
-            ...card,
-            // UI-D-46: the community page's landmark names the CONTAINER, never the tenant-wide
-            // feed — `feed.region` is "Feed principal" and belongs to a different surface.
-            region: tc('region', { community: community.name }),
-            carousel: media.carousel,
-            attachmentError: media.attachmentError,
-            emptyTitle: tc('emptyPosts.title'),
-            emptyBody: tc('emptyPosts.body'),
-            // UI-D-710: the owner of a member community has their own sentence; the organization's
-            // admin keeps today's.
-            emptyBodyAuthor: viewer.isOwner ? tc('emptyPosts.bodyOwner') : tc('emptyPosts.body'),
-            emptyCta: tc('page.compose'),
-            errorTitle: te('title'),
-            errorBody: te('body'),
-            errorRetry: te('retry'),
-            loadMoreError: tf('errors.loadMore'),
-            loadMoreRetry: te('retry'),
-            createCta: tc('page.compose'),
-            createFab: tc('page.compose'),
-            genericError: tf('errors.generic'),
-          }}
-        />
-      </div>
+      {/* 2026-12-01 (the product owner: "coloca abaixo dos destaques ... exatamente como no perfil do
+          instagram"): the five tabs under the highlights. Their row's own hairline replaces the
+          prototype's line between the container's chrome and its content. The feed tab is the list
+          below, unchanged; the grid tab starts from the SAME first read, with no second request. */}
+      <CommunityTabs
+        communityId={community.id}
+        initialTab={parseCommunityTab(query.aba)}
+        initialGrid={
+          page === null
+            ? null
+            : {
+                tiles: page.items
+                  .filter((post) => inCommunityTab(post, 'grade'))
+                  .map((post) => gridTileView(post, tile)),
+                cursor: page.nextCursor,
+              }
+        }
+        labels={{
+          tablist: tc('tabs.label', { community: community.name }),
+          tabs: {
+            feed: tc('tabs.feed'),
+            grade: tc('tabs.grade'),
+            videos: tc('tabs.videos'),
+            documentos: tc('tabs.documentos'),
+            estaticos: tc('tabs.estaticos'),
+          },
+          loading: tc('tabs.loading'),
+          loadedMore: tc('tabs.loadedMore'),
+          empty: {
+            grade: { title: tc('tabs.empty.grade.title'), body: tc('tabs.empty.grade.body') },
+            videos: { title: tc('tabs.empty.videos.title'), body: tc('tabs.empty.videos.body') },
+            documentos: {
+              title: tc('tabs.empty.documentos.title'),
+              body: tc('tabs.empty.documentos.body'),
+            },
+            estaticos: {
+              title: tc('tabs.empty.estaticos.title'),
+              body: tc('tabs.empty.estaticos.body'),
+            },
+          },
+          older: {
+            title: tc('tabs.older.title'),
+            body: tc('tabs.older.body'),
+            action: tc('tabs.older.action'),
+          },
+          errors: {
+            first: tc('tabs.errors.first'),
+            more: tc('tabs.errors.more'),
+            retry: te('retry'),
+          },
+          documentBy: tc.raw('tabs.documentBy') as string,
+          documentOpen: tc('tabs.documentOpen'),
+          downloadError: tf('errors.generic'),
+        }}
+        tileLabels={{ processing: tp('grid.tile.processing'), failed: tp('grid.tile.failed') }}
+        locale={locale}
+        timeZone={bootstrap.tenant.timezone}
+        feed={
+          // No side gutter: the posts run edge to edge like Início's timeline (the REINE layout,
+          // 2026-10-02), 12px of page ground under the row; the feed keeps its own empty and error
+          // cards inset.
+          <div className="pt-3 pb-6">
+            <CommunityPosts
+              initialItems={
+                page === null
+                  ? []
+                  : page.items.map((post) =>
+                      postCardView(
+                        post,
+                        now,
+                        tf,
+                        shareOrigin,
+                        bootstrap.tenant.timezone,
+                        postAdminLabel(post, tf),
+                        adminIcon,
+                        instagrams,
+                      ),
+                    )
+              }
+              initialCursor={page?.nextCursor ?? null}
+              initialError={page === null}
+              // UI-D-44 / UI-D-37 / UI-D-710: the API's `viewer.actions.post` (the Escopo seam) AND the
+              // status. An archived community offers no compose entry at all — not a disabled one.
+              canPost={!archived && viewer.actions.post}
+              captionTruncateAt={FEED_CAPTION_TRUNCATE_AT}
+              createHref={`/criar?comunidade=${community.id}`}
+              locale={locale}
+              onLoadMore={loadMoreCommunityPostsAction.bind(null, community.id)}
+              onRefresh={refreshCommunityPostsAction.bind(null, community.id)}
+              onLike={likePostAction}
+              onUnlike={unlikePostAction}
+              comments={{
+                title: tf('comments.title'),
+                ...feedCommentsProps(locale, tf, bootstrap, await getTranslations('moderation')),
+              }}
+              share={{
+                title: bootstrap.tenant.displayName,
+                copied: tf('share.copied'),
+                error: tf('errors.generic'),
+              }}
+              menu={{
+                labels: postMenuLabelsFor(community.kind),
+                deletedLabel: tf('toasts.deleted'),
+                removedLabel: tf('toasts.removed'),
+                onDelete: deletePostAction,
+                safety: postMenuSafety(bootstrap),
+              }}
+              reels={reels}
+              communityId={community.id}
+              labels={{
+                ...card,
+                // UI-D-46: the community page's landmark names the CONTAINER, never the tenant-wide
+                // feed — `feed.region` is "Feed principal" and belongs to a different surface.
+                region: tc('region', { community: community.name }),
+                carousel: media.carousel,
+                attachmentError: media.attachmentError,
+                emptyTitle: tc('emptyPosts.title'),
+                emptyBody: tc('emptyPosts.body'),
+                // UI-D-710: the owner of a member community has their own sentence; the organization's
+                // admin keeps today's.
+                emptyBodyAuthor: viewer.isOwner
+                  ? tc('emptyPosts.bodyOwner')
+                  : tc('emptyPosts.body'),
+                emptyCta: tc('page.compose'),
+                errorTitle: te('title'),
+                errorBody: te('body'),
+                errorRetry: te('retry'),
+                loadMoreError: tf('errors.loadMore'),
+                loadMoreRetry: te('retry'),
+                createCta: tc('page.compose'),
+                createFab: tc('page.compose'),
+                genericError: tf('errors.generic'),
+              }}
+            />
+          </div>
+        }
+      />
     </div>
   );
 }

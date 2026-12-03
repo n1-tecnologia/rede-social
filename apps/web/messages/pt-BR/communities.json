@@ -36,6 +36,45 @@
       "body": "As publicações desta comunidade vão aparecer aqui.",
       "bodyOwner": "Compartilhe a primeira novidade da sua comunidade."
     },
+    "tabs": {
+      "label": "Conteúdo de {community}",
+      "feed": "Feed",
+      "grade": "Grade",
+      "videos": "Vídeos",
+      "documentos": "Documentos",
+      "estaticos": "Posts estáticos",
+      "loading": "Carregando…",
+      "loadedMore": "Mais publicações carregadas.",
+      "empty": {
+        "grade": {
+          "title": "Nada publicado ainda",
+          "body": "As publicações desta comunidade vão aparecer aqui."
+        },
+        "videos": {
+          "title": "Nenhum vídeo ainda",
+          "body": "Os vídeos publicados nesta comunidade aparecem aqui."
+        },
+        "documentos": {
+          "title": "Nenhum documento ainda",
+          "body": "Os arquivos publicados nesta comunidade aparecem aqui, prontos para baixar."
+        },
+        "estaticos": {
+          "title": "Nenhum post estático ainda",
+          "body": "As fotos e os carrosséis publicados nesta comunidade aparecem aqui."
+        }
+      },
+      "older": {
+        "title": "Nada nas publicações mais recentes",
+        "body": "Procure também nas publicações mais antigas da comunidade.",
+        "action": "Buscar nas mais antigas"
+      },
+      "errors": {
+        "first": "Não foi possível carregar esta aba.",
+        "more": "Não foi possível carregar mais."
+      },
+      "documentBy": "Publicado por {name}",
+      "documentOpen": "Ver publicação"
+    },
     "byline": {
       "label": "Criada por ",
       "you": "Criada por você",
