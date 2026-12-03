@@ -119,9 +119,14 @@ export function TenantPreviewPanel({ className }: TenantPreviewPanelProps) {
       module: (key, fallback) => (t.has(`${key}.nav`) ? t(`${key}.nav`) : fallback),
     });
     // 08.5-11 (D-419): with courses on, Reels is a TopBar slot, still a screen the picker lists.
+    // 2026-12-03: the profile's Insights (the hero's bar chart) right after Perfil.
     const fromTabs = [...nav.tabs, ...nav.topbar].flatMap((tab) => {
       const target = screenOfTab(tab.key);
-      return target ? [{ value: target, label: tab.label }] : [];
+      if (!target) return [];
+      const entry = { value: target, label: tab.label };
+      return target === 'profile'
+        ? [entry, { value: 'insights' as PreviewScreen, label: t('profile.insights.title') }]
+        : [entry];
     });
     return [
       { value: 'login' as PreviewScreen, label: t('login.title') },

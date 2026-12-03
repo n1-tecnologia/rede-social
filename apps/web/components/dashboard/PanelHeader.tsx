@@ -14,6 +14,11 @@ export interface PanelHeaderProps {
   title: string;
   /** The tenant's square app icon over the mark, or null for the initial alone. */
   iconUrl?: string | null;
+  /**
+   * A back control IN PLACE of the tenant's mark (2026-12-03: on the profile's insights, the owner
+   * asked for "um botão de voltar no lugar desse logo"). Absent, the mark.
+   */
+  back?: ReactNode;
   subtitle?: string;
   /**
    * The period the numbers cover ("30 dias"), as plain gray text: no pill, border or background, so
@@ -31,12 +36,14 @@ export interface PanelHeaderProps {
 
 /**
  * The panel's top bar (the reference's app bar, without its device frame): the tenant's mark (its
- * app icon, else a brand-filled initial), the title and a subtitle, and on the right the period and,
- * when the host passes one, the bell whose list opens under the header.
+ * app icon, else a brand-filled initial) or, when the host passes one, a back control in its place,
+ * the title and a subtitle, and on the right the period and, when the host passes one, the bell whose
+ * list opens under the header.
  */
 export function PanelHeader({
   title,
   iconUrl = null,
+  back,
   subtitle,
   period,
   bell,
@@ -45,7 +52,7 @@ export function PanelHeader({
   return (
     <div className={cn('relative flex items-center justify-between gap-3', className)}>
       <div className="flex min-w-0 items-center gap-3">
-        <TenantMark initial={title.charAt(0).toUpperCase()} iconUrl={iconUrl} />
+        {back ?? <TenantMark initial={title.charAt(0).toUpperCase()} iconUrl={iconUrl} />}
         <div className="flex min-w-0 flex-col [overflow-wrap:anywhere]">
           <p className="text-base font-extrabold leading-tight text-text">{title}</p>
           {subtitle ? <p className="text-xs text-text-secondary">{subtitle}</p> : null}

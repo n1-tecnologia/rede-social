@@ -2,8 +2,13 @@
   "profile": {
     "title": "Perfil",
     "actions": {
+      "insights": "Insights",
       "edit": "Editar perfil",
       "settings": "Configurações"
+    },
+    "insights": {
+      "title": "Insights",
+      "back": "Voltar ao perfil"
     },
     "sections": {
       "events": "Eventos",

@@ -11,7 +11,10 @@ import {
 } from 'react';
 import type { ButtonColors, DarkColors, FontColors, LightTone } from '@/lib/bg-tone';
 
-/** The screens the preview device can show: the public login, the app's tabs and the settings. */
+/**
+ * The screens the preview device can show: the public login, the app's tabs, the settings and
+ * (2026-12-03) the profile's Insights.
+ */
 export type PreviewScreen =
   | 'login'
   | 'home'
@@ -19,6 +22,7 @@ export type PreviewScreen =
   | 'reels'
   | 'events'
   | 'profile'
+  | 'insights'
   | 'settings';
 
 export type PreviewTheme = 'light' | 'dark';

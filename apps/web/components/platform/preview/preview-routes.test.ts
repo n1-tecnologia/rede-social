@@ -9,6 +9,13 @@ describe('screenForHref — the app links the phone preview follows', () => {
     expect(screenForHref('/comunidades/abc#topo')).toBe('communities');
     expect(screenForHref('/reels')).toBe('reels');
     expect(screenForHref('/perfil/editar')).toBe('profile');
+    // 2026-12-03: the profile with its insights open is the insights screen; any other query is not.
+    expect(screenForHref('/perfil?view=insights')).toBe('insights');
+    expect(screenForHref('/perfil?x=1&view=insights#topo')).toBe('insights');
+    expect(screenForHref('/perfil')).toBe('profile');
+    expect(screenForHref('/perfil#activity')).toBe('profile');
+    expect(screenForHref('/perfil?view=outra')).toBe('profile');
+    expect(screenForHref('/perfil/editar?view=insights')).toBe('profile');
     expect(screenForHref('/membros')).toBe('profile');
     // 2026-10-12: the sample author's link is a member's profile, never the staff's directory.
     expect(screenForHref('/membros/exemplo')).toBe('profile');

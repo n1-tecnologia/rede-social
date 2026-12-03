@@ -113,6 +113,8 @@ export interface TenantOwnerPanelProps {
   flags: OwnerPanelFlags;
   /** `bootstrap.tenant.timezone` (08.7-01): the snapshot's freshness line is in the tenant's time. */
   timeZone: string;
+  /** A back control in place of the header's tenant mark (`PanelHeader back`, 2026-12-03). */
+  back?: ReactNode;
 }
 
 /** The areas that read the snapshot stream in their own `Suspense` (UI-D-482). */
@@ -155,6 +157,7 @@ export async function TenantOwnerPanel({
   finance,
   flags,
   timeZone,
+  back,
 }: TenantOwnerPanelProps) {
   const t = await getTranslations('dashboard');
   const Area: AreaComponent = AREAS[area].Area;
@@ -165,6 +168,7 @@ export async function TenantOwnerPanel({
       <PanelHeader
         title={tenant.name}
         iconUrl={tenant.iconUrl}
+        back={back}
         subtitle={t('tenantOwner.header.subtitle')}
         period={t('tenantOwner.header.period')}
         bell={

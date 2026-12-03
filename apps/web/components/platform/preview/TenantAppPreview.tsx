@@ -17,6 +17,8 @@ import {
   Switch,
 } from '@rede-social/ui';
 import {
+  CalendarClock,
+  ChartNoAxesColumnIncreasing,
   ChevronLeft,
   ChevronRight,
   Film,
@@ -46,14 +48,16 @@ import {
 import { MemberActivityReport } from '@/components/profile/activity/MemberActivityReport';
 import { ProfileCompletenessCard } from '@/components/profile/ProfileCompletenessCard';
 import { PROFILE_HERO_ACTION, ProfileHero } from '@/components/profile/ProfileHero';
+import { PROFILE_HERO_ACTION_ON } from '@/components/profile/ProfileInsights';
 import { ProfileNudgeDialog } from '@/components/profile/ProfileNudgeDialog';
-import { ProfileSection } from '@/components/profile/ProfileSection';
+import { ProfileEmptyCard, ProfileSection } from '@/components/profile/ProfileSection';
 import { StoriesBand } from '@/components/stories/StoriesBand';
 import {
   previewEffectiveModules,
   previewHomeSlots,
   previewNavModules,
 } from '@/lib/preview-modules';
+import { PROFILE_INSIGHTS_HREF, PROFILE_PATH } from '@/lib/profile-insights';
 import { MEMBER_ACTIVITY_PREVIEW, memberActivityPreview } from './member-activity-preview';
 import { PreviewArt, type PreviewArtScene } from './PreviewArt';
 import { screenForHref, screenOfTab } from './preview-routes';
@@ -186,7 +190,7 @@ export function TenantAppPreview({
             <PreviewTopBar
               name={name}
               logoUrl={logoUrl}
-              onProfile={screen === 'profile'}
+              onProfile={screen === 'profile' || screen === 'insights'}
               slots={nav.topbar}
               onNavigate={go}
             />
@@ -217,7 +221,11 @@ export function TenantAppPreview({
                 onNavigate={go}
               />
             ) : (
-              <PreviewProfile member={!admin} communities={effective.includes('communities')} />
+              <PreviewProfile
+                member={!admin}
+                communities={effective.includes('communities')}
+                insights={screen === 'insights'}
+              />
             )}
           </div>
           {admin && screen === 'home' && slots.includes('feed') ? <PreviewComposeFab /> : null}
@@ -225,7 +233,8 @@ export function TenantAppPreview({
             // 2026-10-23: as the kernel BottomNav, the phone's bar leaves a `railOnly` tab out
             // (Perfil when the row is full; the TopBar's avatar is its door).
             tabs={nav.tabs.filter((tab) => !tab.railOnly)}
-            active={screen}
+            // The Insights are a screen of the profile: its tab stays lit, as in the app.
+            active={screen === 'insights' ? 'profile' : screen}
             media={media}
             hidden={nudge.open}
             onNavigate={go}
@@ -1183,17 +1192,32 @@ function PreviewReels({ name, admin }: { name: string; admin: boolean }) {
 
 /**
  * `/perfil` on the phone, as the app draws it: the app's `ProfileHero` with the sample member,
- * centred on the band, its pencil and gear as plain anchors in the hero's circles (the preview
- * follows them: the gear opens the settings screen, the pencil this profile), then the sample's
- * "Complete seu perfil" warning (a bio, no photo, no Instagram) and, in the member's view, the
- * "Sua atividade" report on the preview's own mock in the real answer's shape (UI-D-489 e, `member-activity-preview.ts`; the staff never see it). The Eventos and Comunidades rails read the API in the app, so the preview shows
- * neither. The card goes without its "Completar
- * perfil" link: it is a `next/link`, which would prefetch the panel's own host. The hero is `phone`,
- * since a `md:` variant reads the panel's window here, never the device. A tab page, so no
- * sub-header. The sample e-mail shows in the administrator view only (2026-11-17): the real `/perfil`
- * gives it to the tenant's administrator alone, and the preview shows what each real viewer gets.
+ * centred on the band, its bar chart, pencil and gear as plain anchors in the hero's circles (the
+ * preview follows them: the gear opens the settings screen, the pencil this profile), then the
+ * sample's "Complete seu perfil" warning (a bio, no photo, no Instagram). The Eventos and Comunidades
+ * rails and the publications grid read the API in the app, so the preview shows none of them. The
+ * card goes without its "Completar perfil" link: it is a `next/link`, which would prefetch the
+ * panel's own host. The hero is `phone`, since a `md:` variant reads the panel's window here, never
+ * the device. A tab page, so no sub-header. The sample e-mail shows in the administrator view only
+ * (2026-11-17): the real `/perfil` gives it to the tenant's administrator alone, and the preview
+ * shows what each real viewer gets.
+ *
+ * **The insights (2026-12-03), as in the app:** the bar chart swaps everything under the hero (the
+ * `insights` screen, `/perfil?view=insights`) and back, pressed while they are open. In the member's
+ * view, "Sua atividade" on the preview's own mock in the real answer's shape (UI-D-489 e,
+ * `member-activity-preview.ts`). In the administrator's view, the card the app's owner panel shows a
+ * tenant with no numbers yet: a new tenant's first update is still to come, and the panel's numbers
+ * are the tenant's own (D-459), never a sample.
  */
-function PreviewProfile({ member, communities }: { member: boolean; communities: boolean }) {
+function PreviewProfile({
+  member,
+  communities,
+  insights,
+}: {
+  member: boolean;
+  communities: boolean;
+  insights: boolean;
+}) {
   const t = useTranslations();
   const ta = useTranslations('profile.activity');
   const tr = useTranslations('dashboard.report');
@@ -1207,6 +1231,14 @@ function PreviewProfile({ member, communities }: { member: boolean; communities:
         email={member ? undefined : t('platform.devicePreview.sample.memberEmail')}
         actions={
           <>
+            <a
+              href={insights ? PROFILE_PATH : PROFILE_INSIGHTS_HREF}
+              aria-label={t('profile.actions.insights')}
+              aria-expanded={insights}
+              className={cn(PROFILE_HERO_ACTION, insights && PROFILE_HERO_ACTION_ON)}
+            >
+              <ChartNoAxesColumnIncreasing aria-hidden size={20} />
+            </a>
             <a
               href="/perfil/editar"
               aria-label={t('profile.actions.edit')}
@@ -1224,25 +1256,26 @@ function PreviewProfile({ member, communities }: { member: boolean; communities:
           </>
         }
       />
-      <div className="px-4">
-        <ProfileCompletenessCard
-          percent={33}
-          percentLabel={t('profile.completeness.percent', { percent: 33 })}
-          title={t('profile.completeness.title')}
-          progress={t('profile.completeness.progress', { done: 1, total: 3 })}
-          items={(['photo', 'bio', 'instagram'] as const).map((key) => ({
-            key,
-            label: t(`profile.completeness.items.${key}`),
-            done: key === 'bio',
-            stateLabel:
-              key === 'bio'
-                ? t('profile.completeness.state.done')
-                : t('profile.completeness.state.missing'),
-          }))}
-          cta={null}
-        />
-      </div>
-      {member ? (
+      {!insights ? (
+        <div className="px-4">
+          <ProfileCompletenessCard
+            percent={33}
+            percentLabel={t('profile.completeness.percent', { percent: 33 })}
+            title={t('profile.completeness.title')}
+            progress={t('profile.completeness.progress', { done: 1, total: 3 })}
+            items={(['photo', 'bio', 'instagram'] as const).map((key) => ({
+              key,
+              label: t(`profile.completeness.items.${key}`),
+              done: key === 'bio',
+              stateLabel:
+                key === 'bio'
+                  ? t('profile.completeness.state.done')
+                  : t('profile.completeness.state.missing'),
+            }))}
+            cta={null}
+          />
+        </div>
+      ) : member ? (
         <ProfileSection
           id="activity"
           title={ta('title')}
@@ -1257,7 +1290,15 @@ function PreviewProfile({ member, communities }: { member: boolean; communities:
             freshness={null}
           />
         </ProfileSection>
-      ) : null}
+      ) : (
+        <div className="px-4">
+          <ProfileEmptyCard
+            icon={CalendarClock}
+            title={tr('preparing.owner.title')}
+            body={tr('preparing.owner.body')}
+          />
+        </div>
+      )}
     </div>
   );
 }

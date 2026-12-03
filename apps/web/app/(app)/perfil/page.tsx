@@ -8,6 +8,7 @@ import { ActivitySkeleton } from '@/components/profile/activity/ActivitySkeleton
 import { ProfileCompletenessCard } from '@/components/profile/ProfileCompletenessCard';
 import { ProfileGrid } from '@/components/profile/ProfileGridSection';
 import { ProfileHero, ProfileHeroAction } from '@/components/profile/ProfileHero';
+import { ProfileInsightsToggle, ProfileInsightsView } from '@/components/profile/ProfileInsights';
 import { ProfileRailSkeleton, ProfileSection } from '@/components/profile/ProfileSection';
 import { MyAnswersSection, MyAnswersSkeleton } from '@/components/profile-form/MyAnswersSection';
 import { NewQuestionsNotice } from '@/components/profile-form/NewQuestionsNotice';
@@ -27,6 +28,7 @@ import {
 } from '@/lib/profile-activity-view';
 import { profileFormSurfaces } from '@/lib/profile-form/profile-surfaces';
 import { profileGridAsk } from '@/lib/profile-grid-view';
+import { insightsOpenHref, profileInsightsKind } from '@/lib/profile-insights';
 import { splitProfileBio } from '@/lib/profile-instagram';
 import { getHostTenant } from '@/lib/tenant-host';
 import { ProfileActivity } from './ProfileActivity';
@@ -34,8 +36,19 @@ import { ProfileCommunitiesRail } from './ProfileCommunitiesRail';
 import { ProfileEventsRail } from './ProfileEventsRail';
 
 /**
- * `/perfil` (PROF-01), the member's own profile. Since 2026-10-12 (the REINE prototype's profile
- * as a reference, not a copy) it is a hero, a warning and up to three sections:
+ * `/perfil` (PROF-01), the member's own profile.
+ *
+ * **2026-12-03, the Insights** (`lib/profile-insights.ts`): "Sua atividade" and the owner's panel no
+ * longer sit under the publications grid (an infinite list, so they were reached only after its last
+ * page). A bar-chart circle, first of the hero's corner icons (`ProfileInsightsToggle`, admin and
+ * member only), swaps EVERYTHING under the hero for them and back (`ProfileInsightsView`): the hero
+ * stays mounted, the address says which view is open (`?view=insights`, or any `?area=` step of the
+ * owner's panel), and both views are rendered here, as the page always did, with the closed one
+ * `hidden`. The profile view keeps the order below, the grid where it was; the notes that place the
+ * report or the panel "in the same place" now read "in the insights view".
+ *
+ * Since 2026-10-12 (the REINE prototype's profile as a reference, not a copy) it is a hero, a warning
+ * and up to three sections:
  * - the hero (`ProfileHero`): the tenant's gradient band with the pencil ("Editar perfil") and the
  *   gear ("Configurações") in its corner, where the rows used to be, the photo over the band, then
  *   the name, the Instagram link, the e-mail (the administrator's alone since 2026-11-17) and the
@@ -163,30 +176,12 @@ export default async function ProfilePage({
   const formSurfaces = profileFormSurfaces(role, bootstrap.profileForm);
   const showCompleteness = completeness.done < completeness.total;
 
-  return (
-    <div className="flex flex-col gap-8 pb-6">
-      <h1 className="sr-only">{t('title')}</h1>
+  // 2026-12-03: the insights of this role (none for support), and the two views under the hero.
+  const insightsKind = profileInsightsKind(role);
+  const query = await searchParams;
 
-      <ProfileHero
-        displayName={profile.displayName}
-        avatarAssetId={profile.avatarAssetId}
-        bio={bio || null}
-        instagram={instagram === null ? null : instagramLinkView(instagram, tf)}
-        email={showEmail ? profile.email : undefined}
-        adminLabel={adminLabel}
-        adminIcon={adminIconFor(iconChoice, profile.membershipId)}
-        actions={
-          <>
-            <ProfileHeroAction href="/perfil/editar" label={t('actions.edit')} icon={Pencil} />
-            <ProfileHeroAction
-              href="/configuracoes"
-              label={t('actions.settings')}
-              icon={Settings}
-            />
-          </>
-        }
-      />
-
+  const profileView = (
+    <>
       {/* D-899: the counts and the grid share ONE flex group, so the page's `gap-8` does not apply
           between them (16px). Without the grid (`social` off for a member) the wrapper is exactly
           today's, with no extra flex item. */}
@@ -274,30 +269,6 @@ export default async function ProfilePage({
         </Suspense>
       ) : null}
 
-      {role === 'member' ? (
-        <ProfileSection
-          id="activity"
-          title={ta('title')}
-          meta={ta('period')}
-          titleStyle="prominent"
-        >
-          <Suspense fallback={<ActivitySkeleton />}>
-            <ProfileActivity tz={tz} nowMs={nowMs} />
-          </Suspense>
-        </ProfileSection>
-      ) : null}
-
-      {role === 'admin_tenant' ? (
-        <OwnerPanelSection
-          tenantName={bootstrap.tenant.displayName}
-          branding={bootstrap.tenant.branding}
-          host={hostTenant}
-          query={await searchParams}
-          timeZone={tz}
-          flags={ownerPanelFlags(bootstrap.modules)}
-        />
-      ) : null}
-
       {flags.events ? (
         <ProfileSection
           id="events"
@@ -329,6 +300,64 @@ export default async function ProfilePage({
           </Suspense>
         </ProfileSection>
       ) : null}
+    </>
+  );
+
+  // The insights view: "Sua atividade" for the member, the owner's panel for the admin.
+  const insightsView =
+    insightsKind === 'member' ? (
+      <ProfileSection id="activity" title={ta('title')} meta={ta('period')} titleStyle="prominent">
+        <Suspense fallback={<ActivitySkeleton />}>
+          <ProfileActivity tz={tz} nowMs={nowMs} />
+        </Suspense>
+      </ProfileSection>
+    ) : insightsKind === 'owner' ? (
+      <OwnerPanelSection
+        tenantName={bootstrap.tenant.displayName}
+        branding={bootstrap.tenant.branding}
+        host={hostTenant}
+        query={query}
+        timeZone={tz}
+        flags={ownerPanelFlags(bootstrap.modules)}
+      />
+    ) : null;
+
+  return (
+    <div className="flex flex-col gap-8 pb-6">
+      <h1 className="sr-only">{t('title')}</h1>
+
+      <ProfileHero
+        displayName={profile.displayName}
+        avatarAssetId={profile.avatarAssetId}
+        bio={bio || null}
+        instagram={instagram === null ? null : instagramLinkView(instagram, tf)}
+        email={showEmail ? profile.email : undefined}
+        adminLabel={adminLabel}
+        adminIcon={adminIconFor(iconChoice, profile.membershipId)}
+        actions={
+          <>
+            {insightsKind ? (
+              <ProfileInsightsToggle
+                kind={insightsKind}
+                label={t('actions.insights')}
+                openHref={insightsOpenHref(query, insightsKind)}
+              />
+            ) : null}
+            <ProfileHeroAction href="/perfil/editar" label={t('actions.edit')} icon={Pencil} />
+            <ProfileHeroAction
+              href="/configuracoes"
+              label={t('actions.settings')}
+              icon={Settings}
+            />
+          </>
+        }
+      />
+
+      {insightsKind ? (
+        <ProfileInsightsView kind={insightsKind} profile={profileView} insights={insightsView} />
+      ) : (
+        profileView
+      )}
     </div>
   );
 }

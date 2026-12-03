@@ -502,6 +502,18 @@ describe('the owner panel on /perfil', () => {
     expect(markup).toMatch(/class="[^"]*@container/);
   });
 
+  it('leads the header with "Voltar ao perfil" in place of the tenant mark (2026-12-03)', async () => {
+    const markup = await panelAt('/perfil?area=membros');
+    const back = markup.indexOf('data-profile-insights-back');
+    expect(back).toBeGreaterThan(-1);
+    expect(markup.split('data-profile-insights-back')).toHaveLength(2);
+    const tag = markup.slice(markup.lastIndexOf('<', back), markup.indexOf('>', back) + 1);
+    expect(tag).toContain('href="/perfil"');
+    expect(tag).toContain('aria-label="Voltar ao perfil"');
+    expect(markup).not.toContain('data-tenant-mark');
+    expect(back).toBeLessThan(markup.indexOf('data-panel-period'));
+  });
+
   it('has the six areas as tabs that stay on /perfil', async () => {
     const hrefs = hrefsOf(await panelAt('/perfil'));
     for (const area of OWNER_AREAS) expect(hrefs).toContain(`/perfil?area=${area}`);
@@ -684,13 +696,21 @@ describe('the owner panel on /perfil', () => {
     let postPages = 0;
     let attendeePages = 0;
     let buyerPages = 0;
+    let screens = 0;
+    let backLinks = 0;
     while (queue.length > 0) {
       const url = queue.shift() as string;
       const markup = await panelAt(url);
+      screens += 1;
       for (const pattern of CLIENT_NAMES)
         if (pattern.test(markup)) names.push(`${url}: ${pattern}`);
       for (const href of hrefsOf(markup)) {
         if (href === '/configuracoes') continue;
+        // 2026-12-03: "Voltar ao perfil", in place of the header's tenant mark, closes the insights.
+        if (href === '/perfil') {
+          backLinks += 1;
+          continue;
+        }
         // 08.7-11 / 08.7-12 (D-461): the waiting cards open the support inbox.
         if (href === '/suporte') continue;
         // 08.7-07 (D-461): a publication plays, and its waiting comments are answered, on its post page.
@@ -723,6 +743,8 @@ describe('the owner panel on /perfil', () => {
     }
     expect(strays).toEqual([]);
     expect(names).toEqual([]);
+    // Every screen has exactly one way back to the profile: the header's.
+    expect(backLinks).toBe(screens);
     // 08.7-07: Conteúdo on its answers was walked to its detail, its people, its interactions and
     // the comments waiting for the team, whose "Responder" and the video's play open the post page.
     for (const shape of [

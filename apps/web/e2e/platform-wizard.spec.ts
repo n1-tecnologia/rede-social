@@ -804,6 +804,16 @@ test.describe('Tenant wizard — the preview device', () => {
     await expect(like).toHaveAttribute('data-like-state', 'liked');
     await expect(like).toHaveAttribute('aria-pressed', 'true');
 
+    // 2026-12-03: the hero's bar chart swaps what is under the hero for the Insights (the Perfil
+    // tab stays lit), and pressed again it returns to the profile.
+    await device.locator('[data-preview-tab="profile"]').click();
+    await device.locator('a[href="/perfil?view=insights"]').click();
+    await on('insights');
+    await expect(device.locator('[data-preview-tab="profile"] > span')).toHaveClass(/text-brand/);
+    await expect(device.locator('a[href="/perfil"][aria-expanded="true"]')).toHaveCount(1);
+    await device.locator('a[href="/perfil"][aria-expanded="true"]').click();
+    await on('profile');
+
     // Configurações: "Tema escuro" switches the device's theme, and "Sair" opens the login.
     await device.locator('[data-preview-tab="profile"]').click();
     await device.locator('a[href="/configuracoes"]').click();

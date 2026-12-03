@@ -25,6 +25,8 @@ const mocks = vi.hoisted(() => ({
   apiFetch: vi.fn(),
 }));
 const messages = loadMessages(join(process.cwd(), 'messages', 'pt-BR'));
+// The address the client parts read (`useSearchParams`), the same query the page is handed.
+let search = new URLSearchParams();
 
 vi.mock('@/lib/api', () => ({ apiFetch: (...args: unknown[]) => mocks.apiFetch(...args) }));
 // 12.6: the grid's two loaders are SPIED (a refused viewer must never call them). The default answers
@@ -77,6 +79,7 @@ vi.mock('next/navigation', () => ({
   redirect: (path: string) => {
     throw new Error(`REDIRECT ${path}`);
   },
+  useSearchParams: () => search,
 }));
 vi.mock('next-intl/server', async () => {
   const { createTranslator } = await import('next-intl');
@@ -107,8 +110,9 @@ const bootstrapFor = (
   tenant: { displayName: 'Ana Mentoria', timezone: 'America/Sao_Paulo', branding: {} },
 });
 
-async function html(): Promise<string> {
-  const ui = await ProfilePage({ searchParams: Promise.resolve({}) });
+async function html(query: Record<string, string> = {}): Promise<string> {
+  search = new URLSearchParams(query);
+  const ui = await ProfilePage({ searchParams: Promise.resolve(query) });
   const stream = await renderToReadableStream(
     <NextIntlClientProvider locale="pt-BR" messages={messages}>
       {ui}
@@ -201,6 +205,7 @@ const GROUP = 'flex flex-col gap-4 empty:hidden';
 /** The HTML the shell flushes plus whatever settles within a short idle window (a never-settling grid
  *  keeps its boundary open forever, so `allReady` cannot be awaited for it). */
 async function shellHtml(): Promise<string> {
+  search = new URLSearchParams();
   const ui = await ProfilePage({ searchParams: Promise.resolve({}) });
   const stream = await renderToReadableStream(
     <NextIntlClientProvider locale="pt-BR" messages={messages}>
@@ -359,5 +364,80 @@ describe('/perfil: the publications grid (12.6)', () => {
     expect(out).not.toContain(GRID);
     expect(out).not.toContain('Não foi possível carregar as publicações.');
     expect(out).not.toContain('Algo deu errado');
+  });
+});
+
+/* ── 2026-12-03: the Insights, in place of everything under the hero ───────────────────────────────── */
+
+const TOGGLE = 'data-profile-insights-toggle';
+const PROFILE_VIEW = 'data-profile-view="profile"';
+const INSIGHTS_VIEW = 'data-profile-view="insights"';
+
+/** The opening tag of the element carrying `marker`. */
+function tagOf(out: string, marker: string): string {
+  const at = out.indexOf(marker);
+  expect(at).toBeGreaterThan(-1);
+  return out.slice(out.lastIndexOf('<', at), out.indexOf('>', at) + 1);
+}
+
+describe('/perfil: the insights circle and the view under the hero', () => {
+  it('a member: the circle first in the hero, then the pencil and the gear; the profile view open', async () => {
+    mocks.requireBootstrap.mockResolvedValue(MEMBER);
+    const out = await html();
+
+    const toggle = out.indexOf(TOGGLE);
+    expect(toggle).toBeGreaterThan(-1);
+    expect(toggle).toBeLessThan(out.indexOf('href="/perfil/editar"'));
+    expect(out.indexOf('href="/perfil/editar"')).toBeLessThan(out.indexOf('href="/configuracoes"'));
+    const circle = tagOf(out, TOGGLE);
+    expect(circle).toContain('href="/perfil?view=insights"');
+    expect(circle).toContain('aria-label="Insights"');
+    expect(circle).toContain('aria-expanded="false"');
+    // Both views are in the html; the insights one is hidden, the grid is in the profile one.
+    expect(tagOf(out, PROFILE_VIEW)).not.toContain('hidden');
+    expect(tagOf(out, INSIGHTS_VIEW)).toContain('hidden');
+    expect(out.indexOf(PROFILE_VIEW)).toBeLessThan(out.indexOf(GRID));
+    expect(out.indexOf(GRID)).toBeLessThan(out.indexOf(INSIGHTS_VIEW));
+    // The hero is outside both views: it never changes.
+    expect(out.indexOf('Ana Souza')).toBeLessThan(out.indexOf(PROFILE_VIEW));
+  });
+
+  it('a member on ?view=insights: the insights open, the profile view hidden, the circle pressed', async () => {
+    mocks.requireBootstrap.mockResolvedValue(MEMBER);
+    const out = await html({ view: 'insights' });
+
+    expect(tagOf(out, PROFILE_VIEW)).toContain('hidden');
+    expect(tagOf(out, INSIGHTS_VIEW)).not.toContain('hidden');
+    const circle = tagOf(out, TOGGLE);
+    expect(circle).toContain('href="/perfil"');
+    expect(circle).toContain('aria-expanded="true"');
+  });
+
+  it('a member ignores a panel step: the profile view stays open', async () => {
+    mocks.requireBootstrap.mockResolvedValue(MEMBER);
+    const out = await html({ area: 'membros' });
+    expect(tagOf(out, PROFILE_VIEW)).not.toContain('hidden');
+    expect(tagOf(out, INSIGHTS_VIEW)).toContain('hidden');
+  });
+
+  it('the admin: the owner panel lives in the insights view, opened by any panel step', async () => {
+    mocks.requireBootstrap.mockResolvedValue(bootstrapFor('admin_tenant', { modules: MODULES }));
+    const closed = await html();
+    expect(closed.indexOf(INSIGHTS_VIEW)).toBeLessThan(closed.indexOf('data-owner-panel-marker'));
+    expect(tagOf(closed, INSIGHTS_VIEW)).toContain('hidden');
+
+    const open = await html({ area: 'membros', faixa: 'em-risco' });
+    expect(tagOf(open, INSIGHTS_VIEW)).not.toContain('hidden');
+    expect(tagOf(open, PROFILE_VIEW)).toContain('hidden');
+    expect(tagOf(open, TOGGLE)).toContain('aria-expanded="true"');
+  });
+
+  it('a support user has no insights: no circle, no views, the profile as before', async () => {
+    mocks.requireBootstrap.mockResolvedValue(bootstrapFor('support_tenant', { modules: MODULES }));
+    const out = await html({ view: 'insights' });
+    expect(out).not.toContain(TOGGLE);
+    expect(out).not.toContain('data-profile-view');
+    expect(out).not.toContain('data-owner-panel-marker');
+    expect(out).toContain('href="/perfil/editar"');
   });
 });

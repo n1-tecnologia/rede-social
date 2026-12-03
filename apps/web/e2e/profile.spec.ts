@@ -11,7 +11,7 @@ import {
   resetMemberProfile,
   stubUnfetchableAvatar,
 } from './admin';
-import { closeChatAdmin, resetStaffInbox } from './chat-admin';
+import { closeChatAdmin, resetStaffInbox, SUPPORT_EMAIL } from './chat-admin';
 import {
   buildDashboardSnapshot,
   closeDashboardAdmin,
@@ -64,6 +64,17 @@ function hero(page: Page) {
   return page.locator('main [data-profile-hero]');
 }
 
+/** The `data-profile-section` names on screen, in order (a closed view is `hidden`, 2026-12-03). */
+function visibleSections(page: Page) {
+  return page
+    .locator('main [data-profile-section]')
+    .evaluateAll((els) =>
+      els
+        .filter((el) => el.closest('[hidden]') === null)
+        .map((el) => el.getAttribute('data-profile-section')),
+    );
+}
+
 test.describe('PROF-01 — /perfil and /perfil/editar', () => {
   test.afterEach(async () => {
     await resetMemberProfile(users.demoMember, {
@@ -76,7 +87,7 @@ test.describe('PROF-01 — /perfil and /perfil/editar', () => {
     await closeAdmin();
   });
 
-  test('the profile screen shows the member, the two icons and no role badge (UI-D-01)', async ({
+  test('the profile screen shows the member, the three icons and no role badge (UI-D-01)', async ({
     page,
   }) => {
     await login(page, users.demoMember, SEED_PASSWORD, hosts.demo);
@@ -97,8 +108,10 @@ test.describe('PROF-01 — /perfil and /perfil/editar', () => {
 
     // 2026-10-12: "Editar perfil" and "Configurações" are the pencil and the gear on the band, named
     // for screen readers, and nothing on the screen leads to the member directory any more.
+    // 2026-12-03: the bar chart, "Insights", comes first.
     const actions = hero(page).locator('[data-profile-action]');
     const expected = [
+      ['Insights', '/perfil?view=insights'],
       ['Editar perfil', '/perfil/editar'],
       ['Configurações', '/configuracoes'],
     ] as const;
@@ -562,25 +575,16 @@ test.describe('Perfil — o aviso, Eventos e Comunidades (2026-10-12)', () => {
     expect(Math.abs((await centreX(avatar)) - axis)).toBeLessThanOrEqual(2);
     expect(Math.abs((await centreX(profileName(page))) - axis)).toBeLessThanOrEqual(2);
 
-    // rede-demo has every module on: the member's report, then the two galleries, in this order.
-    const sections = main.locator('[data-profile-section]');
-    expect(
-      await sections.evaluateAll((els) => els.map((el) => el.getAttribute('data-profile-section'))),
-    ).toEqual(['activity', 'events', 'communities']);
-    for (const name of [
-      PROFILE.activity.title,
-      PROFILE.sections.events,
-      PROFILE.sections.communities,
-    ]) {
+    // rede-demo has every module on: the two galleries, in this order. The member's report is not
+    // on the profile since 2026-12-03: it waits, hidden, for the hero's bar chart (the insights).
+    await expect(main.locator('[data-profile-section="communities"]')).toBeVisible();
+    expect(await visibleSections(page)).toEqual(['events', 'communities']);
+    for (const name of [PROFILE.sections.events, PROFILE.sections.communities]) {
       await expect(main.getByRole('heading', { level: 2, name, exact: true })).toBeVisible();
     }
-    // The warning comes before the report.
-    const order = await main
-      .locator('[data-profile-completeness], [data-profile-section="activity"]')
-      .evaluateAll((els) =>
-        els.map((el) => (el.hasAttribute('data-profile-completeness') ? 'warning' : 'activity')),
-      );
-    expect(order).toEqual(['warning', 'activity']);
+    await expect(
+      main.getByRole('heading', { level: 2, name: PROFILE.activity.title, exact: true }),
+    ).toBeHidden();
 
     // A bio and nothing else: one of the three, and the way to the form.
     const warning = main.locator('[data-profile-completeness]');
@@ -667,9 +671,11 @@ test.describe('Perfil — o aviso, Eventos e Comunidades (2026-10-12)', () => {
   }) => {
     test.skip(isRemote, 'local stack only (the snapshot is built through the fixture connection)');
     await login(page, users.demoMember, SEED_PASSWORD, hosts.demo);
-    await page.goto('/perfil');
+    // 2026-12-03: the report is the member's insights, opened under the hero.
+    await page.goto('/perfil?view=insights');
 
     const report = page.locator('main [data-profile-section="activity"]');
+    await expect(report).toBeVisible();
     await expect(report).toContainText(PROFILE.activity.period);
     const blocks = report.locator('[data-activity-block]');
     await expect(blocks).toHaveCount(5);
@@ -729,10 +735,12 @@ test.describe('Perfil — o aviso, Eventos e Comunidades (2026-10-12)', () => {
     // wait for the last section to be on the page first (08.7-01 deferred item).
     await expect(page.locator('main [data-profile-section="events"]')).toBeVisible();
 
+    // The Eventos gallery on the profile, the report in the (closed) insights after it (2026-12-03).
     const sections = page.locator('main [data-profile-section]');
     expect(
       await sections.evaluateAll((els) => els.map((el) => el.getAttribute('data-profile-section'))),
-    ).toEqual(['activity', 'events']);
+    ).toEqual(['events', 'activity']);
+    expect(await visibleSections(page)).toEqual(['events']);
     await expect(page.locator('main [data-activity-block]')).toHaveCount(4);
     await expect(page.locator('main [data-activity-block="communities"]')).toHaveCount(0);
   });
@@ -785,7 +793,7 @@ test.describe('Perfil — o painel do dono para o admin (2026-10-15)', () => {
     test.skip(isRemote, 'local stack only (the snapshot is built through the fixture connection)');
     const facts = await dashboardSnapshotFacts('rede-demo');
     await login(page, users.demoAdmin, SEED_PASSWORD, hosts.demo);
-    await page.goto('/perfil');
+    await page.goto('/perfil?view=insights');
     const overview = ownerPanel(page).locator('[data-owner-area="visao-geral"]');
     await expect(overview.locator('[data-snapshot-freshness]')).toHaveText(
       REPORT.freshness.today.replace('{time}', facts.time),
@@ -804,22 +812,23 @@ test.describe('Perfil — o painel do dono para o admin (2026-10-15)', () => {
     page,
   }) => {
     await login(page, users.demoAdmin, SEED_PASSWORD, hosts.demo);
-    await page.goto('/perfil');
+    await page.goto('/perfil?view=insights');
     const main = page.locator('main');
     const panel = ownerPanel(page);
     await expect(panel).toBeVisible();
 
-    // In the member report's place: before the galleries (rede-demo has every module on).
-    expect(
-      await main
-        .locator('[data-profile-section]')
-        .evaluateAll((els) => els.map((el) => el.getAttribute('data-profile-section'))),
-    ).toEqual(['owner', 'events', 'communities']);
+    // The admin's insights (2026-12-03): alone under the hero, the galleries hidden with the profile.
+    expect(await visibleSections(page)).toEqual(['owner']);
     await expect(main.locator('[data-profile-section="activity"]')).toHaveCount(0);
 
-    // The header: the tenant's mark and name, "Visão do dono", the window and, only when the
-    // snapshot raises an alert (08.7-12, D-459), the alerts bell.
-    await expect(panel.locator('[data-tenant-mark]')).toHaveCount(1);
+    // The header: "Voltar ao perfil" where the tenant's mark was (2026-12-03), the tenant's name,
+    // "Visão do dono", the window and, only when the snapshot raises an alert (08.7-12, D-459), the
+    // alerts bell.
+    await expect(panel.locator('[data-tenant-mark]')).toHaveCount(0);
+    await expect(panel.getByRole('link', { name: PROFILE.insights.back })).toHaveAttribute(
+      'href',
+      '/perfil',
+    );
     await expect(panel.getByText(OWNER.header.subtitle, { exact: true })).toBeVisible();
     await expect(panel.getByText(OWNER.header.period, { exact: true })).toBeVisible();
     if (!isRemote) {
@@ -880,8 +889,9 @@ test.describe('Perfil — o painel do dono para o admin (2026-10-15)', () => {
       await expect(panel.getByRole('navigation', { name: OWNER.areas.label })).toBeInViewport();
     }
 
-    // A tab is a plain link on /perfil: clicking Membros opens that area.
-    await page.goto('/perfil');
+    // A tab is a plain link on /perfil: clicking Membros opens that area (from the insights view,
+    // where the panel is since 2026-12-03).
+    await page.goto('/perfil?view=insights');
     const tab = ownerPanel(page)
       .getByRole('navigation', { name: OWNER.areas.label })
       .getByRole('link', { name: OWNER.areas.members, exact: true });
@@ -910,7 +920,7 @@ test.describe('Perfil — o painel do dono para o admin (2026-10-15)', () => {
     test.skip(isRemote, 'local stack only (the snapshot is built through the fixture connection)');
     const LAB_TABS = OWNER_TABS.slice(0, 4);
     await login(page, users.labAdmin, SEED_PASSWORD, hosts.lab);
-    await page.goto(`${hosts.lab}/perfil`);
+    await page.goto(`${hosts.lab}/perfil?view=insights`);
     const panel = ownerPanel(page);
     const tabs = panel.getByRole('navigation', { name: OWNER.areas.label }).getByRole('link');
     // rede-lab has feed and events on; store and chat off (D-460, UI-D-471).
@@ -1185,11 +1195,110 @@ test.describe('Perfil — o painel do dono para o admin (2026-10-15)', () => {
 
   test('a member never sees the panel, whatever the query says', async ({ page }) => {
     await login(page, users.demoMember, SEED_PASSWORD, hosts.demo);
-    for (const path of ['/perfil', '/perfil?area=membros', '/perfil?area=financeiro']) {
+    for (const path of [
+      '/perfil',
+      '/perfil?area=membros',
+      '/perfil?area=financeiro',
+      '/perfil?view=insights&area=membros',
+    ]) {
       await page.goto(path);
-      await expect(page.locator('main [data-profile-section="events"]')).toBeVisible();
+      await expect(page.locator('main [data-profile-section]').first()).toBeAttached();
       await expect(ownerPanel(page)).toHaveCount(0);
       await expect(page.locator('main [data-owner-area]')).toHaveCount(0);
     }
+  });
+});
+
+/**
+ * 2026-12-03 — the profile's Insights: the hero's bar chart swaps everything under the hero for the
+ * member's "Sua atividade" or the admin's panel, and back. The hero is never rendered again (the same
+ * node), the address says which view is open, and the browser's back button walks the swaps.
+ */
+test.describe('Perfil — os Insights no lugar do conteúdo (2026-12-03)', () => {
+  /** Marks the hero's node, so a remount (a new node) is visible. */
+  async function tagHero(page: Page) {
+    await hero(page).evaluate((el) => {
+      (el as HTMLElement & { __tag?: string }).__tag = 'same-node';
+    });
+  }
+  async function heroTag(page: Page) {
+    return hero(page).evaluate((el) => (el as HTMLElement & { __tag?: string }).__tag ?? 'new');
+  }
+  const toggle = (page: Page) => hero(page).getByRole('link', { name: PROFILE.actions.insights });
+
+  test('a member: the bar chart swaps the galleries for "Sua atividade", the hero stays, back walks it', async ({
+    page,
+  }) => {
+    await login(page, users.demoMember, SEED_PASSWORD, hosts.demo);
+    await page.goto('/perfil');
+    const main = page.locator('main');
+    await expect(main.locator('[data-profile-section="communities"]')).toBeVisible();
+    await untilHydrated(toggle(page));
+    await expect(toggle(page)).toHaveAttribute('aria-expanded', 'false');
+    await tagHero(page);
+
+    await toggle(page).click();
+    await expect(page).toHaveURL(/\/perfil\?view=insights$/);
+    await expect(main.locator('[data-profile-section="activity"]')).toBeVisible();
+    expect(await visibleSections(page)).toEqual(['activity']);
+    await expect(main.locator('[data-testid="profile-grid-section"]')).toBeHidden();
+    await expect(toggle(page)).toHaveAttribute('aria-expanded', 'true');
+    expect(await heroTag(page)).toBe('same-node');
+
+    await toggle(page).click();
+    await expect(page).toHaveURL(/\/perfil$/);
+    expect(await visibleSections(page)).toEqual(['events', 'communities']);
+    expect(await heroTag(page)).toBe('same-node');
+
+    // The back button reopens the insights, still on the same hero.
+    await page.goBack();
+    await expect(page).toHaveURL(/\/perfil\?view=insights$/);
+    await expect(main.locator('[data-profile-section="activity"]')).toBeVisible();
+    expect(await heroTag(page)).toBe('same-node');
+
+    // A reload of that address renders the insights from the server.
+    await page.reload();
+    await expect(main.locator('[data-profile-section="activity"]')).toBeVisible();
+    expect(await visibleSections(page)).toEqual(['activity']);
+  });
+
+  test('the admin: closing the panel on a step and opening it again returns to that step', async ({
+    page,
+  }) => {
+    await login(page, users.demoAdmin, SEED_PASSWORD, hosts.demo);
+    await page.goto('/perfil?area=membros');
+    const main = page.locator('main');
+    await expect(ownerPanel(page).locator('[data-owner-area="membros"]')).toBeVisible();
+    await untilHydrated(toggle(page));
+    await expect(toggle(page)).toHaveAttribute('aria-expanded', 'true');
+    await tagHero(page);
+
+    await toggle(page).click();
+    await expect(page).toHaveURL(/\/perfil$/);
+    await expect(ownerPanel(page)).toBeHidden();
+    await expect(main.locator('[data-profile-section="events"]')).toBeVisible();
+
+    await toggle(page).click();
+    await expect(page).toHaveURL(/\/perfil\?area=membros$/);
+    await expect(ownerPanel(page).locator('[data-owner-area="membros"]')).toBeVisible();
+    expect(await heroTag(page)).toBe('same-node');
+
+    // "Voltar ao perfil", at the head of the panel, closes it the same way and shows the hero again.
+    await ownerPanel(page).getByRole('link', { name: PROFILE.insights.back }).click();
+    await expect(page).toHaveURL(/\/perfil$/);
+    await expect(ownerPanel(page)).toBeHidden();
+    await expect(main.locator('[data-profile-section="events"]')).toBeVisible();
+    await expect(toggle(page)).toHaveAttribute('aria-expanded', 'false');
+    await expect(hero(page)).toBeInViewport();
+    expect(await heroTag(page)).toBe('same-node');
+  });
+
+  test('support has no insights: no bar chart, and the query changes nothing', async ({ page }) => {
+    await login(page, SUPPORT_EMAIL, SEED_PASSWORD, hosts.demo);
+    await page.goto('/perfil?view=insights');
+    await expect(hero(page).locator('[data-profile-action]')).toHaveCount(2);
+    await expect(page.locator('main [data-profile-view]')).toHaveCount(0);
+    await expect(ownerPanel(page)).toHaveCount(0);
+    await expect(page.locator('main [data-profile-section="activity"]')).toHaveCount(0);
   });
 });
