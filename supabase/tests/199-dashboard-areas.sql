@@ -56,9 +56,13 @@ begin;
 --   text, no member id), EP-42 on tenant Z, posture. Sections 10 and 11 (12.4-10): `bySubject`, the
 --   per-case queue and the per-case first response, with a two-tenant control.
 --
+-- TREND AT 48 HOURS (quick 261203-l82, D3), section 12, tenant W: `weeklyPerPost` counts only the posts
+--   whose first 48 hours ended by the end of D, with their member likes + live comments of those 48
+--   hours; the heatmap and `kpis.interactions` still count every window post and interaction.
+--
 -- Fixture ids use the `19900000-…` prefix and the tenants `pgtap-areas-k` / `-l` / `-h` / `-z` /
 -- `-e` / `-f` / `-s`, used by no other file. Like its siblings, this file ROLLS BACK.
-select plan(103);
+select plan(108);
 
 -- ── helpers (rolled back with the file) ────────────────────────────────────────────────────────
 -- D is the São Paulo yesterday; `at(k, t)` the São Paulo local instant `t` of D-k; `k_of(dow)` the
@@ -422,7 +426,7 @@ select is(
   8, 'UI-D-488: the 28 cells add up to the window''s posts');
 select is(
   (select sum(v::int)::int from jsonb_array_elements_text(pg_temp.content_of('19900000-0000-4000-8000-000000000001') -> 'weeklyPerPost' -> 'posts') as v),
-  9, 'weeklyPerPost.posts: the 12 blocks ending D hold every live post of D-83..D (the 8 and e7; not the deleted one, not today''s)');
+  9, 'weeklyPerPost.posts: the 12 blocks ending D hold every live post of D-83..D whose first 48 hours ended by the end of D (all 8 and e7 qualify: the youngest, e5 at D-2 noon, closes at D noon; not the deleted one, not today''s)');
 select is(
   (pg_temp.content_of('19900000-0000-4000-8000-000000000001') -> 'byCommunity' -> 0),
   '{"communityId": null, "posts": 6, "interactions": 7}'::jsonb,
@@ -893,6 +897,42 @@ select is(pg_temp.support_of('19900000-0000-4000-8000-000000000091') -> 'awaitin
   jsonb_build_object('count', 3,
                      'oldestHours', floor(extract(epoch from now() - pg_temp.at(4, '08:01')) / 3600)::int),
   'the queue counts the member-last unread ACTIVE cases: p1 (waiting since D-1 09:00), p2 and p5 (waiting since D-4 08:01, the oldest); p3 and p4 end on a staff reply');
+
+-- ── 12. the trend at 48 hours (quick 261203-l82, D3, tenant W) ────────────────────────────────────
+-- 7a1 (D-5 noon): w1 likes it at 13:00 and w2 comments at D-4 12:30 (both inside its first 48 hours);
+--   w2 likes it at D-2 10:00, after its 48 hours closed (D-3 noon): counted in the KPIs, not in the trend.
+-- 7a2 (D-1 noon): its 48 hours end at D+1 noon, after the end of D, so it is not in the trend at all
+--   (w1's like on it still counts in the KPIs). The heatmap keeps both window posts.
+select tests.tenant('pgtap-areas-w', 'Áreas W', '19900000-0000-4000-8000-000000000101');
+update public.tenants set timezone = 'America/Sao_Paulo' where id = '19900000-0000-4000-8000-000000000101';
+select tests.auth_user('admin@areas-w.local', '19900000-0000-4000-8000-000000000102');
+select tests.auth_user('w1@areas-w.local', '19900000-0000-4000-8000-000000000103');
+select tests.auth_user('w2@areas-w.local', '19900000-0000-4000-8000-000000000104');
+select tests.member('19900000-0000-4000-8000-000000000101', '19900000-0000-4000-8000-000000000102', 'admin_tenant');
+select tests.member('19900000-0000-4000-8000-000000000101', '19900000-0000-4000-8000-000000000103');
+select tests.member('19900000-0000-4000-8000-000000000101', '19900000-0000-4000-8000-000000000104');
+update public.memberships set joined_at = pg_temp.at(100, '10:00')
+ where tenant_id = '19900000-0000-4000-8000-000000000101';
+select pg_temp.post('19900000-0000-4000-8000-000000000101', '19900000-0000-4000-8000-000000000102', '0000000007a1', pg_temp.at(5, '12:00'));
+select pg_temp.post('19900000-0000-4000-8000-000000000101', '19900000-0000-4000-8000-000000000102', '0000000007a2', pg_temp.at(1, '12:00'));
+insert into public.feed_likes (tenant_id, user_id, post_id, created_at) values
+  ('19900000-0000-4000-8000-000000000101', '19900000-0000-4000-8000-000000000103', '19900000-0000-4000-8000-0000000007a1', pg_temp.at(5, '13:00')),
+  ('19900000-0000-4000-8000-000000000101', '19900000-0000-4000-8000-000000000104', '19900000-0000-4000-8000-0000000007a1', pg_temp.at(2, '10:00')),
+  ('19900000-0000-4000-8000-000000000101', '19900000-0000-4000-8000-000000000103', '19900000-0000-4000-8000-0000000007a2', pg_temp.at(1, '13:00'));
+insert into public.feed_comments (id, tenant_id, post_id, author_user_id, body, depth, parent_id, parent_depth, parent_target_kind, created_at, deleted_at, deleted_by_user_id) values
+  ('19900000-0000-4000-8000-0000000007c1', '19900000-0000-4000-8000-000000000101', '19900000-0000-4000-8000-0000000007a1', '19900000-0000-4000-8000-000000000104', 'Comentário W.', 0, null, null, null, pg_temp.at(4, '12:30'), null, null);
+select is(pg_temp.build('19900000-0000-4000-8000-000000000101'), true, 'tenant W builds its yesterday');
+select is(
+  (select sum(v::int)::int from jsonb_array_elements_text(pg_temp.content_of('19900000-0000-4000-8000-000000000101') -> 'weeklyPerPost' -> 'posts') as v),
+  1, 'D3: the trend counts only 7a1; 7a2''s first 48 hours end after the end of D');
+select is(
+  (select sum(v::int)::int from jsonb_array_elements_text(pg_temp.content_of('19900000-0000-4000-8000-000000000101') -> 'weeklyPerPost' -> 'interactions') as v),
+  2, 'D3: 7a1 at 48 hours is w1''s like and w2''s comment; not w2''s like at D-2, not 7a2''s like');
+select is(
+  (select sum((x ->> 'posts')::int)::int from jsonb_array_elements(pg_temp.content_of('19900000-0000-4000-8000-000000000101') -> 'heatmap') as x),
+  2, 'D3: the heatmap still holds both window posts');
+select is(pg_temp.content_of('19900000-0000-4000-8000-000000000101') -> 'kpis' -> 'interactions' ->> 'current',
+  '4', 'D3: kpis.interactions still counts every member like and live comment up to the end of D (3 likes + 1 comment)');
 
 select * from finish();
 rollback;
