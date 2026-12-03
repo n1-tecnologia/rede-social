@@ -84,6 +84,9 @@ function busy() {
       },
     }),
     contentPost(3, { kind: 'photo', likes: 10, comments: 0 }),
+    // Quick 261203-l82 (D4): two more photos so the photo kind has 3 comparable items.
+    contentPost(4, { kind: 'photo', likes: 3, comments: 1 }),
+    contentPost(5, { kind: 'photo', likes: 2, comments: 0 }),
   ];
   const weekly = Array.from({ length: 12 }, (_, i) => (i % 3 === 0 ? 0 : 2));
   return contentAnswer([...posts, contentStory(9, { viewers: 12, comments: 2 })], {
@@ -209,6 +212,48 @@ describe('Visão geral on the API answer', () => {
     expect(bands).toContain('Superfãs');
     expect(bands).toContain('6 membros');
     expect(bands).not.toContain('Em risco');
+  });
+});
+
+describe('fair comparisons (quick 261203-l82, D3, D4, D8)', () => {
+  it('a heatmap whose only filled cell has 2 posts draws the grid, no solid cell and no best slot', () => {
+    const answer = busy();
+    answer.heatmap = contentHeatmap([{ weekday: 'wed', fromHour: 12, posts: 2, interactions: 40 }]);
+    const { container } = overview(answer);
+    expect(container.querySelectorAll('[data-heat-cell]')).toHaveLength(28);
+    expect(container.querySelector('[data-solid]')).toBeNull();
+    expect(container.textContent).not.toContain('Melhor:');
+    expect(container.textContent).toContain(
+      'Ainda não há um horário com publicações suficientes para comparar.',
+    );
+  });
+
+  it('the trend card says the values are per post in its first 48 hours', () => {
+    const { container } = overview(busy());
+    const trend = [...container.querySelectorAll('[data-kpi-card]')].find((el) =>
+      el.querySelector('svg[role="img"]'),
+    );
+    expect(trend?.textContent).toContain('primeiras 48 horas');
+  });
+
+  it('Por tipo shows the 48-hour average of a kind with 3 comparable items, the few-items text otherwise', () => {
+    const { container } = render(
+      <OwnerContentTypes
+        t={t}
+        answer={busy()}
+        view={contentTabView('types')}
+        flags={ALL_ON}
+        timeZone={TZ}
+      />,
+    );
+    const photo = container.querySelector('#tipo-foto');
+    expect(photo?.textContent).toContain('Interações em 48 horas por publicação');
+    expect(photo?.textContent).not.toContain('Poucas publicações para comparar');
+    // (10 + 4 + 2) / 3 rounds to 5.
+    expect(photo?.querySelectorAll('dd')[1]?.textContent).toBe('5');
+    const video = container.querySelector('#tipo-video');
+    expect(video?.querySelectorAll('dd')[1]?.textContent).toBe('Poucas publicações para comparar');
+    expect(video?.querySelectorAll('dd')[1]?.querySelector('[data-coming-soon]')).toBeNull();
   });
 });
 

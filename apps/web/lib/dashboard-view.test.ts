@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { freshnessText } from './dashboard-view';
+import {
+  freshnessText,
+  lateFreshnessValues,
+  SNAPSHOT_LATE_AFTER_HOURS,
+  snapshotLate,
+} from './dashboard-view';
 
 /**
  * The freshness line's choice and format (08.7-01, UI-D-468, EP-54): `today` only when the snapshot
@@ -53,5 +58,27 @@ describe('freshnessText (UI-D-468, EP-54)', () => {
     expect(
       freshnessText({ day: '2026-10-18', builtAt: '2026-10-18T15:20:00Z' }, 'Asia/Tokyo', tokyoNow),
     ).toEqual({ key: 'today', values: { time: '00:20' } });
+  });
+});
+
+describe('snapshotLate (quick 261203-l82, D6)', () => {
+  /** São Paulo midnight of 2026-10-18: the end of the covered day 2026-10-17. */
+  const UNTIL = '2026-10-18T03:00:00Z';
+
+  it('is false up to 30 hours after the covered day ended, true after', () => {
+    expect(SNAPSHOT_LATE_AFTER_HOURS).toBe(30);
+    expect(snapshotLate(UNTIL, Date.parse('2026-10-19T08:59:59Z'))).toBe(false);
+    expect(snapshotLate(UNTIL, Date.parse('2026-10-19T09:00:00Z'))).toBe(false);
+    expect(snapshotLate(UNTIL, Date.parse('2026-10-19T09:00:01Z'))).toBe(true);
+  });
+
+  it('is never late for an untilAt that does not parse', () => {
+    expect(snapshotLate('ontem', Date.parse('2026-12-01T00:00:00Z'))).toBe(false);
+  });
+
+  it('the late values are the covered day, the build date and time in the tenant zone', () => {
+    expect(lateFreshnessValues({ day: '2026-10-16', builtAt: '2026-10-17T03:30:00Z' }, SP)).toEqual(
+      { day: '16/10', date: '17/10', time: '00:30' },
+    );
   });
 });

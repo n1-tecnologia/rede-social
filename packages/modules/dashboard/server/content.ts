@@ -164,15 +164,34 @@ const NOT_MEASURED = {
   shares: { measured: false, reason: 'needs_shares' },
 } as const;
 
+const HOURS_48_MS = 48 * 3_600_000;
+
+/**
+ * Quick 261203-l82 (D4): the item's member likes + live comments of its first 48 hours (the stored
+ * `velocity48h` last point) when the snapshot's `untilAt` is at least 48 hours after `createdAt`;
+ * null while the snapshot does not cover the item's first 48 hours yet (the curve is still open).
+ */
+export function interactions48hOf(
+  item: Pick<ContentPayloadItem, 'createdAt' | 'velocity48h'>,
+  untilAt: string,
+): number | null {
+  const covered = Date.parse(untilAt) - Date.parse(item.createdAt);
+  if (!Number.isFinite(covered) || covered < HOURS_48_MS) return null;
+  return item.velocity48h.at(-1) ?? null;
+}
+
 /**
  * One publication of the answer: the stored numbers plus the live labels and the not-measured
  * fields (D-455). No association or reach-by-band number is copied here: those belong to the
  * detail, floored (D-462). With `communities` off the community is dropped (UI-D-473).
+ * `interactions48h` (quick 261203-l82, D4) is always set, on posts and stories alike, from the
+ * snapshot's `untilAt` (`windows.untilAt`): the figure the web compares publications with.
  */
 export function itemAnswer(
   item: ContentPayloadItem,
   label: LiveLabel,
   flags: ContentFlags,
+  untilAt: string,
 ): ContentItemAnswer {
   const base = {
     id: item.id,
@@ -185,6 +204,7 @@ export function itemAnswer(
     cards: item.kind === 'photo' || item.kind === 'carousel' ? label.images : null,
     likes: item.likes,
     comments: item.comments,
+    interactions48h: interactions48hOf(item, untilAt),
     shares: NOT_MEASURED.shares,
   };
   if (item.kind === 'story') {
@@ -258,7 +278,7 @@ export async function getOwnerContent(ctx: Ctx): Promise<OwnerContentAnswer> {
     const labels = await liveLabels(tx, ctx.tenantId, shown);
     const items = shown.flatMap((item) => {
       const label = labels.get(item.id);
-      return label ? [itemAnswer(item, label, flags)] : [];
+      return label ? [itemAnswer(item, label, flags, snapshot.windows.untilAt)] : [];
     });
     const kinds = CONTENT_KINDS.filter((kind) => kindShown(kind, flags));
 
@@ -388,7 +408,7 @@ export async function getOwnerContentDetail(
     const answer: OwnerContentDetailReady = {
       state: 'ready',
       snapshot: frame.snapshot,
-      item: itemAnswer(stored, label, flags),
+      item: itemAnswer(stored, label, flags, frame.snapshot.windows.untilAt),
       velocity48h: stored.velocity48h,
       reachByBand:
         stored.kind === 'story'

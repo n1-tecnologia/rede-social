@@ -76,11 +76,34 @@ export function itemsOfKind(answer: OwnerContentReady, kind: ContentKindId): Con
   return answer.items.filter((item) => item.kind === kind);
 }
 
-/** Likes + comments per publication of a kind (the "média dos vídeos" of the detail). */
-export function kindAverage(answer: OwnerContentReady, kind: ContentKindId): number {
-  const items = itemsOfKind(answer, kind);
-  if (items.length === 0) return 0;
-  return Math.round(items.reduce((sum, item) => sum + interactionsOf(item), 0) / items.length);
+/**
+ * Quick 261203-l82 (D4, D8): the fewest publications behind a figure the panel compares or names
+ * best: a kind's 48-hour average (and so the best kind, the ratio chip, the recommendations) and a
+ * heatmap slot.
+ */
+export const CONTENT_MIN_SAMPLE = 3;
+
+/**
+ * A publication's member likes + comments of its first 48 hours (D4), null while the snapshot does
+ * not cover them; an answer without the key (an API older than the web, the release window) reads
+ * as not covered.
+ */
+export function item48h(item: Pick<ContentItemAnswer, 'interactions48h'>): number | null {
+  return item.interactions48h ?? null;
+}
+
+/**
+ * A kind's 48-hour average (the "média dos vídeos" of the detail, D4): the rounded mean of
+ * `item48h` over the kind's items that have it (the item itself included); null with fewer than
+ * `CONTENT_MIN_SAMPLE` such items, so a kind is compared only on a fair sample of the same age.
+ */
+export function kindAverage48h(answer: OwnerContentReady, kind: ContentKindId): number | null {
+  const values = itemsOfKind(answer, kind).flatMap((item) => {
+    const value = item48h(item);
+    return value === null ? [] : [value];
+  });
+  if (values.length < CONTENT_MIN_SAMPLE) return null;
+  return Math.round(values.reduce((sum, value) => sum + value, 0) / values.length);
 }
 
 /** The view a publications list opens its cards in. */
@@ -321,19 +344,14 @@ export function contentItemsById(
 }
 
 /**
- * The best heatmap cell: the most likes + comments per publication among the cells with a
- * publication (the earliest on a tie); undefined when no cell has one.
+ * The best heatmap cell: the most likes + comments per publication among the cells with at least
+ * `CONTENT_MIN_SAMPLE` publications (D8; the earliest on a tie); undefined when no cell has that many.
  */
 export function bestHeatCell(heatmap: readonly ContentHeatCell[]): ContentHeatCell | undefined {
   let best: ContentHeatCell | undefined;
   for (const cell of heatmap) {
-    if (cell.posts === 0) continue;
+    if (cell.posts < CONTENT_MIN_SAMPLE) continue;
     if (!best || cell.interactions / cell.posts > best.interactions / best.posts) best = cell;
   }
   return best;
-}
-
-/** Whole local days since an instant, in the tenant's zone. */
-export function daysSince(instant: string, timeZone: string, nowMs: number): number {
-  return localMoment(instant, timeZone, nowMs).daysAgo;
 }

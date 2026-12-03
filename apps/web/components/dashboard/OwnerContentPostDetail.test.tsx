@@ -78,13 +78,17 @@ const ANSWER = contentAnswer([VIDEO, STORY], {
 function detail(
   item: typeof VIDEO,
   answer = contentDetail(item),
-  extra: { atRiskWithPush?: number | null; flags?: OwnerPanelFlags } = {},
+  extra: {
+    atRiskWithPush?: number | null;
+    flags?: OwnerPanelFlags;
+    area?: ReturnType<typeof contentAnswer>;
+  } = {},
 ) {
   return render(
     <OwnerContentPostDetailView
       t={t}
       view={{ ...contentTabView('posts'), postId: item.id }}
-      answer={ANSWER}
+      answer={extra.area ?? ANSWER}
       detail={answer}
       flags={extra.flags ?? ALL_ON}
       timeZone="America/Sao_Paulo"
@@ -174,6 +178,7 @@ describe('a post detail (D-455, D-461, D-462)', () => {
       likes: 9,
       comments: 1,
       createdAt: new Date(Date.now() - 20 * 3_600_000).toISOString(),
+      interactions48h: null,
     });
     const container = detail(VIDEO);
     expect(container.textContent).toContain('4 de 6 respondidos pela equipe');
@@ -188,7 +193,67 @@ describe('a post detail (D-455, D-461, D-462)', () => {
   });
 });
 
+describe('the 48-hour comparison (quick 261203-l82, D4)', () => {
+  it('an old item the snapshot does not cover at 48 hours reads "Em andamento" and has no first-48-hours block', () => {
+    const old = contentPost(3, {
+      kind: 'video',
+      likes: 50,
+      createdAt: '2026-09-01T12:00:00Z',
+      interactions48h: null,
+    });
+    const container = detail(old);
+    expect(container.textContent).toContain('Em andamento');
+    expect(container.textContent).not.toContain('Primeiras 48 horas');
+  });
+
+  it('a 20-hour-old item whose interactions48h is set shows the first-48-hours block', () => {
+    const young = contentPost(4, {
+      kind: 'photo',
+      likes: 7,
+      createdAt: new Date(Date.now() - 20 * 3_600_000).toISOString(),
+      interactions48h: 7,
+    });
+    const container = detail(young);
+    expect(container.textContent).toContain('Primeiras 48 horas');
+    expect(container.textContent).not.toContain('Em andamento');
+  });
+
+  it('compares a video with its kind at 48 hours from three comparable videos, and draws no ratio with two', () => {
+    const videos = [10, 20, 30].map((n, i) =>
+      contentPost(20 + i, {
+        kind: 'video',
+        likes: n * 3,
+        interactions48h: n,
+        durationSeconds: 600,
+      }),
+    );
+    const best = videos[2] as typeof VIDEO;
+    const three = detail(best, contentDetail(best), { area: contentAnswer(videos) });
+    expect(three.textContent).toContain('1,5× a média dos vídeos');
+    cleanup();
+    const two = detail(best, contentDetail(best), { area: contentAnswer(videos.slice(1)) });
+    expect(two.textContent).not.toContain('× a média');
+    expect(two.textContent).not.toContain('Em andamento');
+  });
+});
+
 describe('a story detail (D-458, UI-D-470, UI-D-489 b)', () => {
+  it('shows one viewer figure, "Pessoas que viram", and no separate reach (D5)', () => {
+    const container = detail(
+      STORY as typeof VIDEO,
+      contentDetail(STORY, {
+        reachByBand: [{ bands: ['new', 'superfan'], count: { belowFloor: false, value: 6 } }],
+      }),
+    );
+    const viewers = [...container.querySelectorAll('[data-kpi-card]')].find((el) =>
+      el.textContent?.includes('Pessoas que viram'),
+    );
+    expect(viewers?.textContent).toContain('11');
+    expect(viewers?.closest('a')).toBeNull();
+    expect(container.textContent).not.toContain('Alcance');
+    expect(container.textContent).not.toContain('alcançou');
+  });
+
   it('draws its floored reach by band with merged group labels, the floored row last', () => {
     const container = detail(
       STORY as typeof VIDEO,

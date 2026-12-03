@@ -25,9 +25,11 @@ begin;
 -- 5. P30: the identity cut in X is a member of Y's rows, and X's cut does not touch Y's counts.
 -- 6. POSTURE (T-09.1-54): the four functions keep their signatures, definer, empty search_path, volatility
 --    and the owner-only ACL of their untouched siblings.
+-- D2 (quick 261203-l82): `app.dashboard_area_content` leaves cut members out too (`*_dashboard_cut_once_trend48h.sql`):
+--    a window post (item 16) of X and G liked by m1..m5 counts the likes of X's active, uncut members only.
 --
 -- Fixture ids use the `20700000-…` prefix, used by no other file. Like its siblings, this file ROLLS BACK.
-select plan(60);
+select plan(64);
 
 -- ── helpers (rolled back with the file) ────────────────────────────────────────────────────────
 create function pg_temp.d() returns date
@@ -37,7 +39,7 @@ language sql as $$ select ((pg_temp.d() - p_k)::timestamp + p_time) at time zone
 -- id(t, n): tenant t (1..4), item n (0 = the tenant itself).
 create function pg_temp.id(p_t int, p_n int) returns uuid
 language sql as $$ select ('20700000-0000-4000-8000-' || lpad(to_hex(p_t * 4096 + p_n), 12, '0'))::uuid $$;
--- Items: 1 admin, 2 m1, 3 m2, 4 m3, 5 m4, 6 m5, 10..15 the six posts.
+-- Items: 1 admin, 2 m1, 3 m2, 4 m3, 5 m4, 6 m5, 10..15 the six posts, 16 the window post of X and G (D2).
 create function pg_temp.build(p_tenant uuid) returns boolean
 language plpgsql as $$
 declare
@@ -152,6 +154,14 @@ select pg_temp.layout(1, 'dcut-x');
 select pg_temp.layout(2, 'dcut-g');
 select pg_temp.layout(3, 'dcut-h');
 select pg_temp.layout(4, 'dcut-y', true);
+-- D2 (quick 261203-l82): a window post (D-3 noon) of X and G, liked by m1..m5 at D-3 13:00 (inserted before
+-- any gate exists). Every member already likes on D-0..D-4, so these likes add no active day: no band,
+-- `activeMembers30`, member KPI or member row below changes.
+insert into public.feed_posts (id, tenant_id, caption, author_user_id, created_at)
+select pg_temp.id(t, 16), pg_temp.id(t, 0), 'Aviso.', pg_temp.id(t, 1), pg_temp.at(3) from unnest(array[1, 2]) as t;
+insert into public.feed_likes (tenant_id, user_id, post_id, created_at)
+select pg_temp.id(t, 0), pg_temp.id(t, g), pg_temp.id(t, 16), pg_temp.at(3, '13:00')
+  from unnest(array[1, 2]) as t, generate_series(2, 6) as g;
 insert into public.tenant_modules (tenant_id, module_key, enabled, settings) values
   (pg_temp.id(1, 0), 'payments', true, '{"gate": true}'),
   (pg_temp.id(3, 0), 'payments', false, '{"gate": true}'),
@@ -229,6 +239,16 @@ select is(pg_temp.payload(pg_temp.id(1, 0)) -> 'support', pg_temp.payload(pg_tem
   'the support area is identical in X and G (conversations, not members)');
 select is(pg_temp.members_n(pg_temp.id(4, 0), 'activeMembers30'), 1,
   'P30: Y counts the dual identity as one active member although X cut it');
+select is((pg_temp.payload(pg_temp.id(1, 0)) -> 'content' -> 'kpis' -> 'interactions' ->> 'current')::int, 2,
+  'D2: X''s Conteúdo counts the likes of m1 and m4 only (m2 and m5 are cut, m3 is blocked)');
+select is((pg_temp.payload(pg_temp.id(2, 0)) -> 'content' -> 'kpis' -> 'interactions' ->> 'current')::int, 4,
+  'D2: G''s Conteúdo counts the likes of m1, m2, m4 and m5 (nobody cut, m3 blocked)');
+select is((pg_temp.payload(pg_temp.id(1, 0)) -> 'content' -> 'kpis' -> 'members' ->> 'current')::int, 2,
+  'D2: X''s Conteúdo interactors are m1 and m4');
+select is(
+  (select (x ->> 'likes')::int from jsonb_array_elements(pg_temp.payload(pg_temp.id(1, 0)) -> 'content' -> 'items') as x
+    where x ->> 'id' = pg_temp.id(1, 16)::text),
+  2, 'D2: X''s window post shows 2 likes (a cut member''s like counts nowhere in Conteúdo)');
 
 -- ── 4. the return, the cut after the build, the rebuild ────────────────────────────────────────
 -- A cut AFTER the build (P29): m1's release is removed; the stored figures stay as built.
@@ -263,8 +283,8 @@ select is(
     where n.nspname = 'app' and p.prosecdef and 'search_path=""' = any(p.proconfig)
       and p.provolatile = 's' and p.prolang = (select oid from pg_language where lanname = 'sql')
       and p.proname in ('dashboard_member_actions', 'dashboard_member_rows', 'dashboard_area_members',
-                        'dashboard_area_overview')),
-  4, 'the four functions are SECURITY DEFINER, stable, sql, with an empty search_path');
+                        'dashboard_area_overview', 'dashboard_area_content')),
+  5, 'the five functions (the four and dashboard_area_content, D2) are SECURITY DEFINER, stable, sql, with an empty search_path');
 select is(
   (select array_agg(p.proname::text || '/' || p.pronargs || '/' || coalesce(cardinality(p.proargnames), 0)
                     || '/' || p.prorettype::regtype::text order by p.proname)

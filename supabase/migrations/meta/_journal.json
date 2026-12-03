@@ -1667,6 +1667,13 @@
       "when": 1796066772141,
       "tag": "20261130192612_feed_member_update_allowlist_pinned",
       "breakpoints": true
+    },
+    {
+      "idx": 238,
+      "version": "7",
+      "when": 1796323009208,
+      "tag": "20261203183649_dashboard_cut_once_trend48h",
+      "breakpoints": true
     }
   ]
 }

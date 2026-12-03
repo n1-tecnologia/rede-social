@@ -42,9 +42,13 @@ export function contentId(n: number, prefix = '00000000-0000-4000-8000'): string
   return `${prefix}-${String(n).padStart(12, '0')}`;
 }
 
-/** A feed post of the window. */
+/**
+ * A feed post of the window. `interactions48h` (quick 261203-l82, D4) defaults to the item's
+ * `likes + comments` after the patch (a post whose first 48 hours the snapshot covers); a patch
+ * that names `interactions48h` (null included) wins.
+ */
 export function contentPost(n: number, patch: Partial<PostItem> = {}): Item {
-  return {
+  const item = {
     id: contentId(n),
     kind: 'photo',
     communityId: null,
@@ -68,15 +72,21 @@ export function contentPost(n: number, patch: Partial<PostItem> = {}): Item {
     saves: { measured: false, reason: 'needs_saves' },
     ...patch,
   } satisfies PostItem;
+  return 'interactions48h' in patch
+    ? item
+    : { ...item, interactions48h: item.likes + item.comments };
 }
 
-/** A story of the window: views and reach are its unique member viewers. */
+/**
+ * A story of the window: views and reach are its unique member viewers. `interactions48h` defaults
+ * to `likes + comments` after the patch, as for `contentPost`; a patch naming it (null included) wins.
+ */
 export function contentStory(
   n: number,
   patch: Partial<StoryItem> & { viewers?: number } = {},
 ): Item {
   const { viewers = 0, ...rest } = patch;
-  return {
+  const item = {
     id: contentId(n, '00000000-0000-4000-9000'),
     kind: 'story',
     communityId: null,
@@ -94,6 +104,9 @@ export function contentStory(
     saves: null,
     ...rest,
   } satisfies StoryItem;
+  return 'interactions48h' in rest
+    ? item
+    : { ...item, interactions48h: item.likes + item.comments };
 }
 
 /** The 28 heatmap cells, every one empty, then `cells` written over them. */

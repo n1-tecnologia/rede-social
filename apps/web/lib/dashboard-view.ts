@@ -80,3 +80,39 @@ export function freshnessText(
   }
   return { key: 'past', values: { day: dayMonthOf(meta.day), date: dayMonthOf(builtOn), time } };
 }
+
+/**
+ * Quick 261203-l82 (D6): the hours after the end of the snapshot's covered day (`windows.untilAt`,
+ * the tenant-local midnight after D) past which the owner's freshness line warns that the daily
+ * update is late. A normal night stays under ~25 hours (the build runs on the first hourly dispatch
+ * after local midnight and is read until the next one), so only a missed build warns.
+ */
+export const SNAPSHOT_LATE_AFTER_HOURS = 30;
+
+/**
+ * Whether the snapshot is late (D6): more than `SNAPSHOT_LATE_AFTER_HOURS` since its covered day
+ * ended. Exactly 30 hours is not late; an `untilAt` that does not parse is never late.
+ */
+export function snapshotLate(untilAt: string, nowMs: number): boolean {
+  const endMs = Date.parse(untilAt);
+  if (!Number.isFinite(endMs)) return false;
+  return nowMs - endMs > SNAPSHOT_LATE_AFTER_HOURS * 3_600_000;
+}
+
+/**
+ * The late form's interpolations (D6, `dashboard.report.freshness.late`): the covered `day` and the
+ * build `date` as `dd/MM`, the build `time` as `HH:mm` h23, in the tenant's zone (the `past` form's
+ * values, whatever form `freshnessText` would pick).
+ */
+export function lateFreshnessValues(
+  meta: Pick<SnapshotMeta, 'day' | 'builtAt'>,
+  timeZone: string,
+): { day: string; date: string; time: string } {
+  const builtMs = Date.parse(meta.builtAt);
+  const time = formatter(CLOCK, 'pt-BR', timeZone, {
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).format(builtMs);
+  return { day: dayMonthOf(meta.day), date: dayMonthOf(localDate(builtMs, timeZone)), time };
+}

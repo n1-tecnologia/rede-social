@@ -33,7 +33,7 @@ Current Plan: 13
 Total Plans in Phase: 13
 Plan: 13 of 13
 Status: Phase complete — ready for verification
-Last activity: 2026-12-01 — Phase 12.8 execution started
+Last activity: 2026-12-03 — Completed quick task 261203-l82: owner snapshot timeout fix and Conteúdo metrics
 
 Progress: [███████████████████░] 160/162 plans ([░░░░░░░░░░] 0%)
 
@@ -1368,6 +1368,7 @@ None yet.
 | 261118-glh | Oversize video now says too large (was the photo-prepare error) and the temporary post-video limits go to 8 GiB with a 3 h upload window | 2026-11-18 | 82894cd4 | — | [261118-glh-oversize-video-message-and-raise-the-tem](./quick/261118-glh-oversize-video-message-and-raise-the-tem/) |
 | 261118-mst | Chunked video direct-upload survives a multi-hour upload: UpChunk replaced by an in-repo resumable uploader (fresh slice per attempt, 32 MiB chunks, backoff, status-query resume, offline pause, stall watchdog); the blob-broken trigger is unknown and the real Mux status query is unverified | 2026-11-18 | e6b09771 | — | [261118-mst-resilient-chunked-video-direct-upload-re](./quick/261118-mst-resilient-chunked-video-direct-upload-re/) |
 | 261127-ufk | Phase 12.6 WR-01: a failed posts-count read drops only the Publicações cell, the social block (followers, Seguir, Enviar mensagem, Desbloquear) stays | 2026-11-27 | b5575e31 | complete | [261127-ufk-fase-12-6-wr-01-falha-na-contagem-de-pub](./quick/261127-ufk-fase-12-6-wr-01-falha-na-contagem-de-pub/) |
+| 261203-l82 | Destravar o snapshot diário do painel do dono (timeout de 120 s no igor-alves desde 18/11) e corrigir as métricas de Conteúdo (comparações em 48 h, story com um número, melhor horário com 3 posts, aviso de atualização atrasada) | 2026-12-03 | 4cbf780c | complete | [261203-l82-destravar-o-snapshot-diario-do-painel-do](./quick/261203-l82-destravar-o-snapshot-diario-do-painel-do/) |
 
 ### Roadmap Evolution
 

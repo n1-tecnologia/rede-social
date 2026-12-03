@@ -151,7 +151,10 @@ export const contentCommunityAnswerRowSchema = z
 /**
  * Raw sums per 7-day block of the post's publication day, oldest first: `interactions` / `posts`
  * the 12 blocks ending D, `previous…` the 12 before. The web divides (a block with no post has no
- * per-post point, never 0).
+ * per-post point, never 0). Quick 261203-l82 (D3): every post is counted at the same age, so a block
+ * holds only the posts whose first 48 hours ended by `untilAt`, with their member likes + live
+ * comments made in those 48 hours (same keys; the newest week no longer looks worse because its
+ * posts are younger).
  */
 export const contentWeeklyPerPostSchema = z
   .object({
@@ -194,6 +197,13 @@ const mediaSizeSchema = z
  * What every publication carries, joined live: the caption's 120-character excerpt cut at a word
  * boundary, the cover asset (a post's first image or video, a story's media), its size, a video's
  * length and a gallery's image count.
+ *
+ * `interactions48h` (quick 261203-l82, D4): the member likes + live comments of the item's first 48
+ * hours (the stored `velocity48h` last point), null while the snapshot's `untilAt` is less than 48
+ * hours after `createdAt` (the item has not had its 48 hours yet). The figure every comparison
+ * between publications uses, so a young post is never measured against older ones. The API ALWAYS
+ * sends the key; it is optional only so the web can be deployed ahead of the API (both sides parse
+ * strictly, so an old web rejects the new key and must not meet the new API first, see DEPLOY.md).
  */
 const contentItemBase = {
   id: z.uuid(),
@@ -206,6 +216,7 @@ const contentItemBase = {
   cards: count.nullable(),
   likes: count,
   comments: count,
+  interactions48h: count.nullable().optional(),
   shares: notMeasuredAs('needs_shares'),
 };
 

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   CONTENT_KINDS,
   CONTENT_VELOCITY_HOURS,
+  contentItemSchema,
   contentPayloadSchema,
   HEATMAP_SLOTS,
   OWNER_CONTENT_PEOPLE,
@@ -12,6 +13,12 @@ import {
   ownerContentPeopleParamSchema,
   ownerContentUnansweredAnswerSchema,
 } from '../contracts/content';
+import {
+  type ContentFlags,
+  interactions48hOf,
+  itemAnswer,
+  type LiveLabel,
+} from '../server/content';
 
 /**
  * The owner's Conteúdo contract (08.7-06, D-455, D-458, D-462, UI-D-470, UI-D-473, UI-D-484,
@@ -53,6 +60,7 @@ const POST_ITEM = {
   cards: 3,
   likes: 4,
   comments: 2,
+  interactions48h: 5,
   commentMeta: {
     answered: 1,
     unanswered: 1,
@@ -77,6 +85,7 @@ const STORY_ITEM = {
   cards: null,
   likes: 1,
   comments: 3,
+  interactions48h: null,
   views: { measured: true, value: 12 },
   reach: { measured: true, value: 12 },
   saves: null,
@@ -279,6 +288,29 @@ describe('ownerContentAnswerSchema (D-455, D-458)', () => {
     expect(parsed.success).toBe(true);
   });
 
+  it('accepts interactions48h null or a count and refuses -1 and 1.5 (D4)', () => {
+    for (const value of [null, 0, 9]) {
+      const parsed = ownerContentAnswerSchema.safeParse({
+        ...READY,
+        items: [{ ...POST_ITEM, interactions48h: value }],
+      });
+      expect(parsed.success).toBe(true);
+    }
+    for (const value of [-1, 1.5]) {
+      const parsed = ownerContentAnswerSchema.safeParse({
+        ...READY,
+        items: [{ ...POST_ITEM, interactions48h: value }],
+      });
+      expect(parsed.success).toBe(false);
+    }
+  });
+
+  it('still accepts an item without interactions48h (the release window: web before API)', () => {
+    const { interactions48h, ...older } = POST_ITEM;
+    const parsed = ownerContentAnswerSchema.safeParse({ ...READY, items: [older] });
+    expect(parsed.success).toBe(true);
+  });
+
   it('refuses a kind metric with the wrong reason', () => {
     const parsed = ownerContentAnswerSchema.safeParse({
       ...READY,
@@ -474,5 +506,60 @@ describe('the interactions and unanswered lists', () => {
         nextCursor: null,
       }).success,
     ).toBe(false);
+  });
+});
+
+// ── quick 261203-l82 (D4): each item at 48 hours ────────────────────────────────────────────────
+
+describe('interactions48hOf and itemAnswer (D4)', () => {
+  const ITEM = { createdAt: '2026-10-10T12:00:00.000000Z', velocity48h: [1, 2, 3, 4, 5, 6, 7, 9] };
+  const LABEL: LiveLabel = {
+    excerpt: 'Treino de sábado no parque',
+    coverAssetId: COVER,
+    media: { width: 1080, height: 1350 },
+    durationSeconds: null,
+    images: 3,
+  };
+  const FLAGS: ContentFlags = {
+    feed: true,
+    stories: true,
+    communities: true,
+    events: true,
+    store: true,
+  };
+
+  it('is the 48-hour point once the snapshot covers the first 48 hours, else null', () => {
+    expect(interactions48hOf(ITEM, '2026-10-12T12:00:00Z')).toBe(9);
+    expect(interactions48hOf(ITEM, '2026-10-12T11:59:59Z')).toBeNull();
+  });
+
+  it('itemAnswer puts interactions48h on a post and on a story, and both parse', () => {
+    const post = itemAnswer(
+      { ...PAYLOAD_ITEM, kind: 'carousel', velocity48h: ITEM.velocity48h } as never,
+      LABEL,
+      FLAGS,
+      SNAPSHOT.windows.untilAt,
+    );
+    expect(Object.hasOwn(post, 'interactions48h')).toBe(true);
+    expect(post.interactions48h).toBe(9);
+    expect(contentItemSchema.safeParse(post).success).toBe(true);
+
+    const story = itemAnswer(
+      {
+        ...PAYLOAD_ITEM,
+        id: STORY,
+        kind: 'story',
+        createdAt: '2026-10-17T22:00:00.000000Z',
+        commentMeta: null,
+        views: 12,
+        reachByBand: ZERO_BANDS,
+      } as never,
+      LABEL,
+      FLAGS,
+      SNAPSHOT.windows.untilAt,
+    );
+    expect(Object.hasOwn(story, 'interactions48h')).toBe(true);
+    expect(story.interactions48h).toBeNull();
+    expect(contentItemSchema.safeParse(story).success).toBe(true);
   });
 });
