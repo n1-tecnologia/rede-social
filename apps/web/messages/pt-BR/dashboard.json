@@ -478,7 +478,8 @@
         "types": {
           "title": "Tipos de publicação",
           "posts": "Publicações",
-          "perPost": "Interações por publicação",
+          "perPost": "Interações em 48 horas por publicação",
+          "fewItems": "Poucas publicações para comparar",
           "metric": {
             "video": "% assistido",
             "photo": "Salvamentos por publicação",
@@ -498,9 +499,10 @@
           "back": "Voltar",
           "watch": "Assistir",
           "interactions": "{count, plural, =0 {nenhuma interação} one {{value} interação} other {{value} interações}}",
-          "vsKind": "{ratio}× a média {kinds}",
+          "vsKind": "{ratio}× a média {kinds} em 48 horas",
           "inProgress": "Em andamento",
           "interactionsTitle": "Interações",
+          "viewers": "Pessoas que viram",
           "velocity": {
             "title": "Primeiras 48 horas",
             "label": "Curtidas e comentários acumulados nas primeiras 48 horas, desta publicação e da média do tipo",
@@ -511,7 +513,8 @@
           },
           "reach": {
             "title": "Quem a publicação alcançou, por faixa",
-            "empty": "Nenhum membro viu este story."
+            "empty": "Nenhum membro viu este story.",
+            "titleStory": "Pessoas que viram, por faixa"
           },
           "app": {
             "title": "O que só o app sabe",
@@ -542,11 +545,11 @@
               "action": "Enviar push"
             },
             "series": {
-              "detail": "Teve {ratio}× a média {kinds}: repita o tema como série, {day} às {from}h.",
+              "detail": "Teve {ratio}× a média {kinds} nas primeiras 48 horas: repita o tema como série, {day} às {from}h.",
               "action": "Planejar série"
             },
             "reel": {
-              "detail": "Ficou em {ratio}× a média {kinds}: transforme em um reel de até 90 segundos e publique {day} às {from}h.",
+              "detail": "Ficou em {ratio}× a média {kinds} nas primeiras 48 horas: transforme em um reel de até 90 segundos e publique {day} às {from}h.",
               "action": "Criar reel"
             }
           },
@@ -648,8 +651,8 @@
           },
           "trend": {
             "title": "Tendência de 12 semanas",
-            "label": "Interações por publicação, por semana, nas últimas 12 semanas e nas 12 anteriores",
-            "note": "Interações por publicação, por semana",
+            "label": "Interações por publicação nas primeiras 48 horas, por semana, nas últimas 12 semanas e nas 12 anteriores",
+            "note": "Interações por publicação nas primeiras 48 horas, por semana",
             "current": "Últimas 12 semanas",
             "previous": "12 semanas anteriores",
             "empty": "A tendência aparece depois das primeiras publicações."
@@ -662,6 +665,7 @@
             "slot": "{from}h–{to}h",
             "cell": "{day}, {from}h–{to}h: {value} por publicação ({posts, plural, one {# publicação} other {# publicações}})",
             "best": "Melhor: {day}, {from}h–{to}h, com {value} interações por publicação.",
+            "noBest": "Ainda não há um horário com publicações suficientes para comparar.",
             "cellEmpty": "{day}, {from}h–{to}h: nenhuma publicação",
             "empty": "O melhor dia e horário aparece depois das primeiras publicações."
           },
@@ -679,12 +683,12 @@
             },
             "schedule": {
               "title": "Publique no melhor horário",
-              "detail": "{kinds} rendem mais ({perPost} interações por publicação) e {day}, {from}h–{to}h, é o melhor horário ({best} por publicação).",
+              "detail": "{kinds} rendem mais ({perPost} interações por publicação nas primeiras 48 horas) e {day}, {from}h–{to}h, é o melhor horário ({best} por publicação).",
               "action": "Agendar publicação"
             },
             "series": {
               "title": "Transforme a melhor em série",
-              "detail": "“{excerpt}” teve {count} interações, {ratio}× a média {kinds}. Faça uma série com o mesmo tema.",
+              "detail": "“{excerpt}” teve {count} interações nas primeiras 48 horas, {ratio}× a média {kinds}. Faça uma série com o mesmo tema.",
               "action": "Criar série"
             }
           }

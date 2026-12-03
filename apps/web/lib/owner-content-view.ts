@@ -288,34 +288,33 @@ export type ContentRecommendation = 'push' | 'series' | 'reel';
 const REEL_MAX_SECONDS = 90;
 /** At this multiple of its kind's average, a publication is worth a series. */
 const SERIES_FACTOR = 1.5;
-/** Under this many days a publication is still collecting (the header's "Em andamento"). */
-const IN_PROGRESS_DAYS = 2;
 
 /**
- * The deterministic rule behind the detail's Recomendação: still in its first 48 hours → push it to
- * more members; 1,5× its kind's average or more → a series; a story or a short video → push; anything
- * else → remake it as a short reel.
+ * The deterministic rule behind the detail's Recomendação, on the 48-hour figures (quick
+ * 261203-l82, D4): the snapshot does not cover the first 48 hours yet (`interactions48h` null) →
+ * push it to more members; 1,5× its kind's 48-hour average or more → a series; a story or a short
+ * video → push; with a comparable average → remake it as a short reel; otherwise nothing (the
+ * series and reel sentences state a ratio, which needs a comparable average).
  */
 export function contentRecommendation({
   kind,
-  interactions,
-  kindAverage,
-  daysAgo,
+  interactions48h,
+  kindAverage48h,
   durationSeconds,
 }: {
   kind: ContentKind;
-  interactions: number;
-  kindAverage: number;
-  daysAgo: number;
+  interactions48h: number | null;
+  kindAverage48h: number | null;
   durationSeconds: number | null;
-}): ContentRecommendation {
-  if (daysAgo < IN_PROGRESS_DAYS) return 'push';
-  if (kindAverage > 0 && interactions >= SERIES_FACTOR * kindAverage) return 'series';
+}): ContentRecommendation | null {
+  if (interactions48h === null) return 'push';
+  const average = kindAverage48h !== null && kindAverage48h > 0 ? kindAverage48h : null;
+  if (average !== null && interactions48h >= SERIES_FACTOR * average) return 'series';
   if (kind === 'story') return 'push';
   if (kind === 'video' && durationSeconds !== null && durationSeconds <= REEL_MAX_SECONDS) {
     return 'push';
   }
-  return 'reel';
+  return average !== null ? 'reel' : null;
 }
 
 /** A tab screen with nothing open below it. */

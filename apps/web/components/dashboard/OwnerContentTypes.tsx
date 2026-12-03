@@ -25,7 +25,7 @@ import {
   contentCommunityNames,
   contentKindLabel,
   itemsOfKind,
-  kindAverage,
+  kindAverage48h,
 } from '@/lib/owner-content-rows';
 import {
   contentBackHref,
@@ -67,6 +67,17 @@ function kindMetric(answer: OwnerContentReady, kind: ContentKindId): string | nu
   return formatPercent(percentOf(totals.comments, totals.likes + totals.comments));
 }
 
+/**
+ * A kind's 48-hour figure per publication (quick 261203-l82, D4): the 48-hour average, or, with
+ * fewer than three comparable publications, the few-items sentence as a plain value (never the
+ * "Em breve" pill: the figure is measured, there is just not enough to compare; no digits, since
+ * values count up).
+ */
+function kindPerPost(t: DashboardT, answer: OwnerContentReady, kind: ContentKindId): string {
+  const average = kindAverage48h(answer, kind);
+  return average === null ? t(`${KEY}.types.fewItems`) : formatCount(average);
+}
+
 /** How many publications of a kind (the API's totals, zeros for an empty kind). */
 function kindCount(answer: OwnerContentReady, kind: ContentKindId): number {
   return answer.byKind.find((row) => row.kind === kind)?.items ?? itemsOfKind(answer, kind).length;
@@ -94,7 +105,7 @@ function KindCell({
 
 /**
  * One kind as a card (D-03) on the report's surface: the kind's glyph with its name beside it, then
- * how many publications, likes + comments per publication and its own metric (the line pill when it
+ * how many publications, likes + comments per publication in its first 48 hours (D4) and its own metric (the line pill when it
  * is not measured, D-458). The whole card opens that kind's publications (`CardLink`).
  */
 function KindCard({
@@ -141,7 +152,7 @@ function KindCard({
             />
             <KindCell
               label={t(`${KEY}.types.perPost`)}
-              value={formatCount(kindAverage(answer, kind))}
+              value={kindPerPost(t, answer, kind)}
               comingSoon={comingSoon}
             />
             <KindCell
@@ -181,7 +192,7 @@ function KindNumbers({
         <KpiCard
           icon={Heart}
           label={t(`${KEY}.types.perPost`)}
-          value={formatCount(kindAverage(answer, kind))}
+          value={kindPerPost(t, answer, kind)}
         />
         {metric === null ? (
           <KpiCard

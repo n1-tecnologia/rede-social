@@ -28,6 +28,7 @@ import {
   CheckCheck,
   Clock,
   Crown,
+  Eye,
   Heart,
   Lightbulb,
   type LucideIcon,
@@ -46,9 +47,9 @@ import {
   type ContentRowContext,
   contentCommunityNames,
   contentMeta,
-  daysSince,
   interactionsOf,
-  kindAverage,
+  item48h,
+  kindAverage48h,
 } from '@/lib/owner-content-rows';
 import {
   type ContentWho,
@@ -81,9 +82,6 @@ const KEY = 'tenantOwner.content.detail';
 /** Half the area's width on the web: one cell of two from 56rem, two cells of four from 100rem. */
 const HALF = '@min-[100rem]:col-span-2';
 
-/** Under 48 hours a publication is still collecting: no comparison yet (D-06). */
-const COMPARABLE_AFTER_DAYS = 2;
-
 type Item = ContentItemAnswer;
 
 /** What every block of the detail reads. */
@@ -95,7 +93,6 @@ interface DetailCtx {
   view: OwnerContentView & { postId: string };
   flags: OwnerPanelFlags;
   row: ContentRowContext;
-  daysAgo: number;
 }
 
 /** A group total through the floor: "menos de 5" with no value (D-462), a 0 is the value 0. */
@@ -132,11 +129,23 @@ function MissingBlock({
 /**
  * The detail's header (D-06), across the area: the cover (on the web at the left, capped lower; a
  * video plays on its post page, D-461), the whole caption, the meta, how many interactions
- * (counting up) and, in a chip, how it did against its kind.
+ * (counting up) and, in a chip, how it did against its kind at 48 hours (quick 261203-l82, D4):
+ * "Em andamento" while the snapshot does not cover its first 48 hours, the ratio to its kind's
+ * 48-hour average when the kind has enough comparable items, else no chip.
  */
-function Header({ t, item, answer, row, daysAgo }: DetailCtx) {
+function Header({ t, item, answer, row }: DetailCtx) {
   const interactions = interactionsOf(item);
-  const average = kindAverage(answer, item.kind);
+  const own48h = item48h(item);
+  const average = kindAverage48h(answer, item.kind);
+  const chip =
+    own48h === null
+      ? t(`${KEY}.inProgress`)
+      : average !== null && average > 0
+        ? t(`${KEY}.vsKind`, {
+            ratio: formatDecimal(own48h / average, 1),
+            kinds: kindsLabel(t, item),
+          })
+        : null;
   return (
     <Card className={cn(SURFACE, RISE, 'flex flex-col overflow-hidden @4xl:flex-row', SPAN_ALL)}>
       <ContentCover
@@ -157,14 +166,11 @@ function Header({ t, item, answer, row, daysAgo }: DetailCtx) {
               })}
             />
           </span>
-          <span className="rounded-full bg-brand/10 px-2 py-0.5 text-xs font-bold tabular-nums text-brand">
-            {daysAgo < COMPARABLE_AFTER_DAYS || average === 0
-              ? t(`${KEY}.inProgress`)
-              : t(`${KEY}.vsKind`, {
-                  ratio: formatDecimal(interactions / average, 1),
-                  kinds: kindsLabel(t, item),
-                })}
-          </span>
+          {chip === null ? null : (
+            <span className="rounded-full bg-brand/10 px-2 py-0.5 text-xs font-bold tabular-nums text-brand">
+              {chip}
+            </span>
+          )}
         </p>
       </div>
     </Card>
@@ -176,7 +182,9 @@ const WHO_ICON: Record<ContentWho, LucideIcon> = { likes: Heart, comments: Messa
 /**
  * Interações (D-06, P1): the likes and comments as the report's cards, each wholly a link to the
  * members who did it (landing back on itself); saves (posts only: a story cannot be saved) and
- * shares are the unlinked "Em breve" tiles (D-455: they never open).
+ * shares are the unlinked "Em breve" tiles (D-455: they never open). A story first shows its one
+ * viewer figure, "Pessoas que viram" (quick 261203-l82, D5: its views and reach are the same
+ * number), never a link (P3).
  */
 function Interactions({ t, item, view }: DetailCtx) {
   const rows: { who: ContentWho; value: number }[] = [
@@ -190,6 +198,9 @@ function Interactions({ t, item, view }: DetailCtx) {
   return (
     <PanelSection as="h4" title={t(`${KEY}.interactionsTitle`)} className={SPAN_ALL}>
       <KpiGrid>
+        {item.kind === 'story' && item.views.measured ? (
+          <KpiCard icon={Eye} label={t(`${KEY}.viewers`)} value={formatCount(item.views.value)} />
+        ) : null}
         {rows.map((row) => (
           <CardLink
             key={row.who}
@@ -221,12 +232,13 @@ function Interactions({ t, item, view }: DetailCtx) {
 
 /**
  * Primeiras 48 horas: the member likes + comments at 48 hours and, beside them, how they came in
- * (cumulative at 6, 12 … 48 hours), as the report's usage card; nothing while they are not over yet.
+ * (cumulative at 6, 12 … 48 hours), as the report's usage card; nothing while the snapshot does not
+ * cover them yet (`interactions48h` null: the snapshot's coverage, never the clock, D4).
  */
-function Velocity({ t, detail, daysAgo }: DetailCtx) {
+function Velocity({ t, item, detail }: DetailCtx) {
   const key = `${KEY}.velocity`;
   const curve = detail.velocity48h;
-  if (daysAgo < COMPARABLE_AFTER_DAYS) return null;
+  if (item48h(item) === null) return null;
   return (
     <PanelSection as="h4" title={t(`${key}.title`)} className={SPAN_ALL}>
       <KpiCard
@@ -261,9 +273,10 @@ function Velocity({ t, detail, daysAgo }: DetailCtx) {
 
 /**
  * Quem a publicação alcançou, por faixa: a post's reach is not measured (an "Em breve" block,
- * D-455); a story's viewers by today's band, merged under the floor by the API (EP-45) and labelled
- * by `bandGroupLabel`, a floored group an empty bar with "menos de 5" sorted last (UI-D-470). Totals
- * only, never a link to anyone (P3). A story nobody saw says so.
+ * D-455); a story's viewers by today's band ("Pessoas que viram, por faixa", D5), merged under the
+ * floor by the API (EP-45) and labelled by `bandGroupLabel`, a floored group an empty bar with
+ * "menos de 5" sorted last (UI-D-470), rated against the story's viewers. Totals only, never a link
+ * to anyone (P3). A story nobody saw says so.
  */
 function ReachByBand({ t, item, detail }: DetailCtx) {
   const key = `${KEY}.reach`;
@@ -272,7 +285,7 @@ function ReachByBand({ t, item, detail }: DetailCtx) {
     return <MissingBlock t={t} title={t(`${key}.title`)} className={HALF} />;
   }
   const floor = t('belowFloor', { floor: PRIVACY_FLOOR });
-  const reach = item.reach.measured ? item.reach.value : undefined;
+  const reach = item.views.measured ? item.views.value : undefined;
   const rows: BarRow[] = reachByBand.map((group) => {
     const id = group.bands.join('-');
     const label = bandGroupLabel(t, group.bands);
@@ -286,7 +299,7 @@ function ReachByBand({ t, item, detail }: DetailCtx) {
     };
   });
   return (
-    <PanelSection as="h4" title={t(`${key}.title`)} className={HALF}>
+    <PanelSection as="h4" title={t(`${key}.titleStory`)} className={HALF}>
       {rows.length === 0 ? (
         <Card className={cn(SURFACE, RISE, 'p-4')}>
           <p data-owner-empty="reach" className="text-xs font-normal text-text-secondary">
@@ -484,27 +497,29 @@ function Comments({ t, item, view }: DetailCtx) {
 /**
  * Recomendação: the deterministic rule's advice with this publication's numbers (planning decision
  * 3), its action disabled with the "Em breve" pill (UI-D-478). "Até ontem": the numbers are the
- * snapshot's (UI-D-480). The push advice names the members at risk with push on: absent with
- * `notifications` off; the series and reel advice name the best slot: absent with no slot yet.
+ * snapshot's (UI-D-480). The rule reads the 48-hour figures (quick 261203-l82, D4); with no rule
+ * (no comparable average) there is no card. The push advice names the members at risk with push
+ * on: absent with `notifications` off; the series and reel advice name the best slot: absent with
+ * no slot yet.
  */
 function Recommendation({
   t,
   item,
   answer,
-  daysAgo,
   atRiskWithPush,
   flags,
 }: DetailCtx & { atRiskWithPush: number | null }) {
   const key = `${KEY}.recommendation`;
   const interactions = interactionsOf(item);
-  const average = kindAverage(answer, item.kind);
+  const own48h = item48h(item);
+  const average = kindAverage48h(answer, item.kind);
   const rule = contentRecommendation({
     kind: item.kind,
-    interactions,
-    kindAverage: average,
-    daysAgo,
+    interactions48h: own48h,
+    kindAverage48h: average,
     durationSeconds: item.durationSeconds,
   });
+  if (rule === null) return null;
   const slot = bestHeatCell(answer.heatmap ?? []);
   if (rule === 'push' && (!flags.notifications || atRiskWithPush === null)) return null;
   if (rule !== 'push' && !slot) return null;
@@ -516,7 +531,10 @@ function Recommendation({
         detail={t(`${key}.${rule}.detail`, {
           interactions: formatCount(interactions),
           withPush: formatCount(atRiskWithPush ?? 0),
-          ratio: formatDecimal(average > 0 ? interactions / average : 0, 1),
+          ratio: formatDecimal(
+            own48h !== null && average !== null && average > 0 ? own48h / average : 0,
+            1,
+          ),
           kinds: kindsLabel(t, item),
           day: slot ? t(`tenantOwner.content.weekday.${slot.weekday}`).toLowerCase() : '',
           from: slot?.fromHour ?? 0,
@@ -542,13 +560,13 @@ export interface OwnerContentPostDetailViewProps {
   timeZone: string;
   /** The members at risk with push on (Membros' answer), or null when not read. */
   atRiskWithPush: number | null;
-  nowMs?: number;
 }
 
 /**
  * One publication's detail (D-06, D-464) on the API answer, on the area's grid: "Voltar" to the
- * card it was opened from, the header with how it did against its kind ("1,3× a média dos
- * vídeos", or "Em andamento" under 48 hours) and its interactions across the area, the first 48
+ * card it was opened from, the header with how it did against its kind at 48 hours ("1,3× a média
+ * dos vídeos em 48 horas", or "Em andamento" while the snapshot does not cover its first 48 hours,
+ * D4) and its interactions across the area, the first 48
  * hours, then side by side who it reached by band and what only the app knows, the comments and
  * the recommendation; last, the video's retention or the story's taps as "Em breve" blocks.
  */
@@ -560,7 +578,6 @@ export function OwnerContentPostDetailView({
   flags,
   timeZone,
   atRiskWithPush,
-  nowMs = Date.now(),
 }: OwnerContentPostDetailViewProps) {
   const back = contentBackHref(view);
   if (back === null) throw new Error('a publication detail with no way back');
@@ -573,7 +590,6 @@ export function OwnerContentPostDetailView({
     view,
     flags,
     row: { flags, communities: contentCommunityNames(answer, flags), timeZone },
-    daysAgo: daysSince(item.createdAt, timeZone, nowMs),
   };
   return (
     <div className="flex min-w-0 flex-col gap-6 @4xl:contents">

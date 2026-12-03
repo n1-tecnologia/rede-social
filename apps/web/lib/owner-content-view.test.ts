@@ -381,28 +381,63 @@ describe('contentCoverRatio (PD-2, the feed ratios)', () => {
   });
 });
 
-describe('contentRecommendation (the deterministic rule of D-06)', () => {
-  const base = { kind: 'video' as const, kindAverage: 96, daysAgo: 10, durationSeconds: 1500 };
+describe('contentRecommendation (the deterministic rule of D-06, at 48 hours: quick 261203-l82, D4)', () => {
+  const base = { kind: 'video' as const, kindAverage48h: 20, durationSeconds: 1500 };
 
-  it('pushes a publication still in its first 48 hours', () => {
-    expect(contentRecommendation({ ...base, interactions: 500, daysAgo: 1 })).toBe('push');
+  it('pushes a publication whose first 48 hours the snapshot does not cover yet', () => {
+    expect(contentRecommendation({ ...base, interactions48h: null })).toBe('push');
+    expect(contentRecommendation({ ...base, interactions48h: null, kindAverage48h: null })).toBe(
+      'push',
+    );
   });
 
-  it('turns a publication 1,5× its kind into a series', () => {
-    expect(contentRecommendation({ ...base, interactions: 144 })).toBe('series');
+  it('turns a publication 1,5× its kind at 48 hours into a series', () => {
+    expect(contentRecommendation({ ...base, interactions48h: 30 })).toBe('series');
   });
 
-  it('pushes a story or a short video', () => {
+  it('pushes a story or a short video with a comparable figure under the series mark', () => {
     expect(
-      contentRecommendation({ ...base, kind: 'story', interactions: 30, durationSeconds: null }),
+      contentRecommendation({ ...base, kind: 'story', interactions48h: 10, durationSeconds: null }),
     ).toBe('push');
-    expect(contentRecommendation({ ...base, interactions: 100, durationSeconds: 58 })).toBe('push');
+    expect(contentRecommendation({ ...base, interactions48h: 10, durationSeconds: 58 })).toBe(
+      'push',
+    );
+    expect(
+      contentRecommendation({
+        ...base,
+        kind: 'story',
+        interactions48h: 10,
+        kindAverage48h: null,
+        durationSeconds: null,
+      }),
+    ).toBe('push');
   });
 
-  it('turns anything else into a reel', () => {
-    expect(contentRecommendation({ ...base, interactions: 100 })).toBe('reel');
+  it('turns a long video or a text under 1,5× a comparable average into a reel', () => {
+    expect(contentRecommendation({ ...base, interactions48h: 25 })).toBe('reel');
     expect(
-      contentRecommendation({ ...base, kind: 'text', interactions: 40, kindAverage: 48 }),
+      contentRecommendation({
+        ...base,
+        kind: 'text',
+        interactions48h: 10,
+        kindAverage48h: 12,
+        durationSeconds: null,
+      }),
     ).toBe('reel');
+  });
+
+  it('recommends nothing without a comparable average, unless story or short video', () => {
+    expect(
+      contentRecommendation({ ...base, interactions48h: 25, kindAverage48h: null }),
+    ).toBeNull();
+    expect(
+      contentRecommendation({
+        ...base,
+        kind: 'text',
+        interactions48h: 3,
+        kindAverage48h: null,
+        durationSeconds: null,
+      }),
+    ).toBeNull();
   });
 });

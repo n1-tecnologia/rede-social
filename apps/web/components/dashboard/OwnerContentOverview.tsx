@@ -42,12 +42,13 @@ import type { CSSProperties, ReactNode } from 'react';
 import {
   bestHeatCell,
   byInteractions,
+  CONTENT_MIN_SAMPLE,
   type ContentRowContext,
   contentCommunityNames,
   contentPostRowView,
   contentPosts,
-  interactionsOf,
-  kindAverage,
+  item48h,
+  kindAverage48h,
 } from '@/lib/owner-content-rows';
 import {
   CONTENT_ATTENTION_ANCHOR,
@@ -362,6 +363,8 @@ function Best({ t, answer, ctx }: { t: DashboardT; answer: Ready; ctx: ContentRo
 }
 
 const SOLID = HEAT_BUCKETS[HEAT_BUCKETS.length - 1];
+/** The bucket just below solid: the most a cell with too few posts to be the best may take (D8). */
+const BELOW_SOLID = HEAT_BUCKETS[HEAT_BUCKETS.length - 2];
 
 /** The cell's interactions per publication; null for a cell with no publication. */
 function cellValue(cell: ContentHeatCell): number | null {
@@ -374,13 +377,15 @@ function cellValue(cell: ContentHeatCell): number | null {
  * publication (counting up), tinted by its place between the lowest and the highest such cell
  * (PD-6), so only the best is solid; a cell with none is a blank neutral cell named "nenhuma
  * publicação" to assistive tech, never a 0 or a dash. The best slot closes the card. With no
- * publication anywhere, the block's empty sentence. A list of rows, not a table.
+ * publication anywhere, the block's empty sentence. A list of rows, not a table. Quick 261203-l82
+ * (D8): a slot is the best only with `CONTENT_MIN_SAMPLE` posts or more, so a cell with fewer is
+ * never solid and, with no slot qualifying, the footer says so instead of naming one.
  */
 function Heatmap({ t, heatmap }: { t: DashboardT; heatmap: readonly ContentHeatCell[] }) {
   const key = `${KEY}.heatmap`;
   const best = bestHeatCell(heatmap);
   const first = heatmap[0];
-  if (!first || !best) {
+  if (!first || heatmap.every((cell) => cell.posts === 0)) {
     return (
       <PanelSection title={t(`${key}.title`)} className={HALF}>
         <Empty id="heatmap" text={t(`${key}.empty`)} />
@@ -437,7 +442,9 @@ function Heatmap({ t, heatmap }: { t: DashboardT; heatmap: readonly ContentHeatC
                       </span>
                     );
                   }
-                  const tint = heatBucket(high > low ? percentOf(value - low, high - low) : 100);
+                  const bucket = heatBucket(high > low ? percentOf(value - low, high - low) : 100);
+                  const tint =
+                    bucket === SOLID && cell.posts < CONTENT_MIN_SAMPLE ? BELOW_SOLID : bucket;
                   return (
                     <span
                       key={cell.fromHour}
@@ -468,12 +475,16 @@ function Heatmap({ t, heatmap }: { t: DashboardT; heatmap: readonly ContentHeatC
         <div className="mt-auto pt-2">
           <FooterLine
             icon={Trophy}
-            text={t(`${key}.best`, {
-              day: t(`tenantOwner.content.weekday.${best.weekday}`).toLowerCase(),
-              from: best.fromHour,
-              to: best.toHour,
-              value: formatCount(perItem(best.interactions, best.posts)),
-            })}
+            text={
+              best
+                ? t(`${key}.best`, {
+                    day: t(`tenantOwner.content.weekday.${best.weekday}`).toLowerCase(),
+                    from: best.fromHour,
+                    to: best.toHour,
+                    value: formatCount(perItem(best.interactions, best.posts)),
+                  })
+                : t(`${key}.noBest`)
+            }
           />
         </div>
       </Card>
@@ -508,12 +519,36 @@ function Bands({ t, bands }: { t: DashboardT; bands: NonNullable<Ready['interact
   );
 }
 
-/** The kind with the most likes + comments per publication, among the post kinds with posts. */
+/** A post kind's 48-hour average when it is comparable (D4: enough items, above 0), else null. */
+function comparableAverage(answer: Ready, kind: ContentKindId): number | null {
+  const average = kindAverage48h(answer, kind);
+  return average !== null && average > 0 ? average : null;
+}
+
+/**
+ * The post kind with the most likes + comments per publication in the first 48 hours (D4), among
+ * the post kinds with a comparable average (story still excluded); undefined when none has one.
+ */
 function bestKind(answer: Ready): ContentKindId | undefined {
   const kinds = answer.kinds.filter(
-    (kind) => kind !== 'story' && answer.items.some((item) => item.kind === kind),
+    (kind) => kind !== 'story' && comparableAverage(answer, kind) !== null,
   );
-  return topBy(kinds, (kind) => kindAverage(answer, kind));
+  return topBy(kinds, (kind) => comparableAverage(answer, kind) ?? 0);
+}
+
+/**
+ * The series candidate (D4): the feed post with the highest 48-hour figure among the posts whose
+ * kind has a comparable average, with that average; undefined when there is none.
+ */
+function seriesCandidate(answer: Ready) {
+  let best: { item: Ready['items'][number]; count: number; average: number } | undefined;
+  for (const item of [...contentPosts(answer)].sort(byInteractions)) {
+    const count = item48h(item);
+    const average = comparableAverage(answer, item.kind);
+    if (count === null || average === null) continue;
+    if (!best || count > best.count) best = { item, count, average };
+  }
+  return best;
 }
 
 /**
@@ -529,7 +564,7 @@ function NextSteps({ t, answer }: { t: DashboardT; answer: Ready }) {
   const unanswered = late.reduce((sum, item) => sum + unansweredOf(item), 0);
   const kind = bestKind(answer);
   const slot = bestHeatCell(answer.heatmap ?? []);
-  const best = topThree(answer)[0];
+  const series = seriesCandidate(answer);
   const steps: ReactNode[] = [];
   if (late.length > 0) {
     steps.push(
@@ -557,7 +592,7 @@ function NextSteps({ t, answer }: { t: DashboardT; answer: Ready }) {
         title={t(`${key}.schedule.title`)}
         detail={t(`${key}.schedule.detail`, {
           kinds: t(`tenantOwner.content.kindsThe.${kind}`),
-          perPost: formatCount(kindAverage(answer, kind)),
+          perPost: formatCount(comparableAverage(answer, kind) ?? 0),
           day: t(`tenantOwner.content.weekday.${slot.weekday}`).toLowerCase(),
           from: slot.fromHour,
           to: slot.toHour,
@@ -571,18 +606,17 @@ function NextSteps({ t, answer }: { t: DashboardT; answer: Ready }) {
       />,
     );
   }
-  const average = best ? kindAverage(answer, best.kind) : 0;
-  if (best && average > 0) {
+  if (series) {
     steps.push(
       <ActionCard
         key="series"
         icon={Repeat}
         title={t(`${key}.series.title`)}
         detail={t(`${key}.series.detail`, {
-          excerpt: best.excerpt,
-          count: formatCount(interactionsOf(best)),
-          ratio: formatDecimal(interactionsOf(best) / average, 1),
-          kinds: t(`tenantOwner.content.kindsOf.${best.kind}`),
+          excerpt: series.item.excerpt,
+          count: formatCount(series.count),
+          ratio: formatDecimal(series.count / series.average, 1),
+          kinds: t(`tenantOwner.content.kindsOf.${series.item.kind}`),
         })}
         action={
           <DisabledAction variant="outline" pill={comingSoon}>
