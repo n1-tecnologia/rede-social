@@ -363,9 +363,9 @@ export function CommunityTabs({
         ref={tablistRef}
         role="tablist"
         aria-label={labels.tablist}
-        // A phone splits the row in five equal cells; from `md` the tabs sit centred, each as wide as
-        // its name, like the desktop Instagram profile.
-        className="grid scroll-mt-16 grid-cols-5 border-b border-border md:flex md:scroll-mt-0 md:justify-center md:gap-10"
+        // A phone splits the row in five equal cells; from `md` the tabs sit centred, each a fixed cell
+        // so the hairline under the chosen one keeps a readable width.
+        className="grid scroll-mt-16 grid-cols-5 border-b border-border md:flex md:scroll-mt-0 md:justify-center md:gap-6"
       >
         {COMMUNITY_TABS.map((tab, index) => {
           const Icon = ICONS[tab];
@@ -386,18 +386,17 @@ export function CommunityTabs({
               data-community-tab={tab}
               onClick={() => choose(tab)}
               onKeyDown={(event) => onKeyDown(event, index)}
-              className={cn(TAB_CLASSES, selected && 'text-text after:opacity-100')}
+              className={cn(TAB_CLASSES, 'md:w-20', selected && 'text-text after:opacity-100')}
             >
               <Icon
                 aria-hidden
                 size={24}
                 strokeWidth={selected ? 2.1 : 1.6}
-                className="size-6 shrink-0 md:size-[18px]"
+                className="size-6 shrink-0"
               />
-              {/* Instagram's row: the icon alone on a phone; from `md` a small uppercase name beside it. */}
-              <span className="sr-only md:not-sr-only md:ml-2 md:whitespace-nowrap md:text-[11px] md:font-semibold md:uppercase md:tracking-[0.08em]">
-                {labels.tabs[tab]}
-              </span>
+              {/* 2026-12-03 (the product owner: "o filtro eu quero que seja somente o ícone sem nome"):
+                  the icon alone on every screen; the name stays for screen readers and the hover tip. */}
+              <span className="sr-only">{labels.tabs[tab]}</span>
             </button>
           );
         })}

@@ -144,6 +144,12 @@ describe('CommunityTabs', () => {
       'Documentos',
       'Posts estáticos',
     ]);
+    // 2026-12-03: the icon alone on every screen; the name is only read aloud and shown on hover.
+    for (const tab of tabs) {
+      const name = tab.querySelector('span');
+      expect(name?.className).toBe('sr-only');
+      expect(tab.getAttribute('title')).toBe(name?.textContent);
+    }
     expect(screen.getByRole('tab', { name: 'Feed' }).getAttribute('aria-selected')).toBe('true');
     expect(screen.getByRole('tab', { name: 'Feed' }).tabIndex).toBe(0);
     expect(screen.getByRole('tab', { name: 'Grade' }).tabIndex).toBe(-1);
