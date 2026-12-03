@@ -13,6 +13,8 @@ const lane = vi.hoisted(() => ({
   statements: [] as string[],
   built: true as boolean | null,
   calls: 0,
+  // Quick 261203-l82 (D7): when set, the builder statement throws this value.
+  fail: undefined as unknown,
 }));
 vi.mock('@rede-social/core/db/tenant-tx', () => ({
   withTenantTx: <T>(ctx: unknown, fn: (t: unknown) => Promise<T>): Promise<T> => {
@@ -22,6 +24,7 @@ vi.mock('@rede-social/core/db/tenant-tx', () => ({
       execute: async (query: unknown) => {
         const text = JSON.stringify(query);
         lane.statements.push(text);
+        if (text.includes('dashboard_build_snapshot') && lane.fail !== undefined) throw lane.fail;
         return text.includes('dashboard_build_snapshot') ? [{ built: lane.built }] : [];
       },
     });
@@ -45,6 +48,7 @@ beforeEach(() => {
   lane.statements.length = 0;
   lane.built = true;
   lane.calls = 0;
+  lane.fail = undefined;
   logs.length = 0;
 });
 
@@ -89,6 +93,46 @@ describe('runSnapshotBuild — the build', () => {
     const line = logs[0]?.obj ?? {};
     expect(line.event).toBe('dashboard.snapshot.skipped');
     expect(Object.keys(line).sort()).toEqual(['day', 'event', 'ms', 'tenantId']);
+  });
+
+  it('a failed build logs dashboard.snapshot.failed with the SQLSTATE only, then rethrows the same error (D7)', async () => {
+    // drizzle 0.45 wraps the driver error: the outer message holds the SQL and its parameters.
+    const driver = Object.assign(new Error('canceling statement due to statement timeout'), {
+      code: '57014',
+    });
+    const error = new Error(
+      'Failed query: select app.dashboard_build_snapshot($1::date) as built\nparams: 2026-10-17',
+      { cause: driver },
+    );
+    lane.fail = error;
+    await expect(runSnapshotBuild({ tenantId: TENANT, day: '2026-10-17' })).rejects.toBe(error);
+    expect(logs).toHaveLength(1);
+    expect(logs[0]?.level).toBe('error');
+    const line = logs[0]?.obj ?? {};
+    expect(Object.keys(line).sort()).toEqual(['code', 'day', 'event', 'tenantId']);
+    expect(line).toEqual({
+      event: 'dashboard.snapshot.failed',
+      tenantId: TENANT,
+      day: '2026-10-17',
+      code: '57014',
+    });
+    const serialized = JSON.stringify(logs[0]);
+    expect(serialized).not.toContain('Failed query');
+    expect(serialized).not.toContain('canceling statement');
+  });
+
+  it('an error with no SQLSTATE in its cause chain logs code null and still rethrows', async () => {
+    const error = new Error('connection reset', { cause: new Error('socket hang up') });
+    lane.fail = error;
+    await expect(runSnapshotBuild({ tenantId: TENANT, day: '2026-10-17' })).rejects.toBe(error);
+    expect(logs).toHaveLength(1);
+    expect(logs[0]?.level).toBe('error');
+    expect(logs[0]?.obj).toEqual({
+      event: 'dashboard.snapshot.failed',
+      tenantId: TENANT,
+      day: '2026-10-17',
+      code: null,
+    });
   });
 
   it('is the dashboard.snapshot-build job, one at a time', () => {

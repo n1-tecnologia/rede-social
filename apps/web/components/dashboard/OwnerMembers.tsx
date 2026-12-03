@@ -26,7 +26,6 @@ import { redirect } from 'next/navigation';
 import { getTranslations } from 'next-intl/server';
 import { Suspense } from 'react';
 import { getOwnerBandMembers, getOwnerMembers } from '@/lib/dashboard';
-import { freshnessText } from '@/lib/dashboard-view';
 import {
   type EngagementBand,
   OWNER_BANDS_ANCHOR,
@@ -50,9 +49,9 @@ import { OwnerAreaSkeleton } from './OwnerAreaSkeleton';
 import { OwnerAreaState } from './OwnerAreaState';
 import { membersDetailLinks, OwnerMemberDetail } from './OwnerMemberDetail';
 import { membersListLinks, OwnerMemberList } from './OwnerMemberList';
+import { OwnerSnapshotFreshness } from './OwnerSnapshotFreshness';
 import { SPAN_ALL } from './ownerGrid';
 import { DisabledAction, PanelSection } from './PanelSection';
-import { SnapshotFreshness } from './SnapshotFreshness';
 
 const SCOPE_TABS = [
   { kind: 'member', labelKey: 'tenantOwner.bandScope.byMember' },
@@ -201,7 +200,6 @@ async function OwnerMembersArea({ members: view, flags, timeZone }: OwnerMembers
     lists = {};
   }
 
-  const freshness = freshnessText(answer.snapshot, timeZone, nowMs);
   const { growth, engagement, movement, cohorts } = answer;
   const communities = flags.communities ? (answer.communityEngagement ?? []) : [];
   const events = flags.events
@@ -218,7 +216,7 @@ async function OwnerMembersArea({ members: view, flags, timeZone }: OwnerMembers
 
   return (
     <>
-      <SnapshotFreshness text={t(`report.freshness.${freshness.key}`, { ...freshness.values })} />
+      <OwnerSnapshotFreshness t={t} snapshot={answer.snapshot} timeZone={timeZone} nowMs={nowMs} />
 
       <PanelSection title={t('tenantOwner.growth.title')} className={SPAN_ALL}>
         {/* The joined card reads across like the report's usage card, its weekly chart beside the

@@ -30,14 +30,13 @@ import {
 } from 'lucide-react';
 import { getTranslations } from 'next-intl/server';
 import type { ReactNode } from 'react';
-import { freshnessText } from '@/lib/dashboard-view';
 import { OWNER_ADMIN_HREF, type OwnerPanelFlags, type OwnerPanelTenant } from '@/lib/owner-panel';
 import { CardLink } from './CardLink';
 import { changeDelta, formatCount, formatPercent, kpiDelta, pointsDelta } from './format';
 import { LegendStroke } from './LegendStroke';
+import { OwnerSnapshotFreshness } from './OwnerSnapshotFreshness';
 import { SPAN_ALL } from './ownerGrid';
 import { PanelSection } from './PanelSection';
-import { SnapshotFreshness } from './SnapshotFreshness';
 
 /** The account and the admin's panel share a row: one cell each at two columns, half at four. */
 const PAIR = '@min-[100rem]:col-span-2';
@@ -113,7 +112,6 @@ export async function OwnerOverview({
   nowMs,
 }: OwnerOverviewProps) {
   const t = await getTranslations('dashboard');
-  const freshness = freshnessText(overview.snapshot, timeZone, nowMs);
   const { engagement, previousEngagement, weeklyInteracting, account } = overview;
   const membersDelta = changeDelta(overview.members.count, overview.members.previous);
   const engagedDelta =
@@ -195,7 +193,12 @@ export async function OwnerOverview({
 
   return (
     <>
-      <SnapshotFreshness text={t(`report.freshness.${freshness.key}`, { ...freshness.values })} />
+      <OwnerSnapshotFreshness
+        t={t}
+        snapshot={overview.snapshot}
+        timeZone={timeZone}
+        nowMs={nowMs}
+      />
       <KpiGrid className={cn(SPAN_ALL, KPI_COLUMNS[cards.length])}>{cards}</KpiGrid>
 
       <PanelSection title={t('tenantOwner.weekly.title')} className={SPAN_ALL}>

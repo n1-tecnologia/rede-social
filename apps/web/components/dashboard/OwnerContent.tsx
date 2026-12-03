@@ -5,7 +5,6 @@ import { redirect } from 'next/navigation';
 import { getTranslations } from 'next-intl/server';
 import { Suspense } from 'react';
 import { getOwnerContent } from '@/lib/dashboard';
-import { freshnessText } from '@/lib/dashboard-view';
 import { contentCommunityNames, contentPosts } from '@/lib/owner-content-rows';
 import {
   type ContentTab,
@@ -27,9 +26,9 @@ import { OwnerContentReplies } from './OwnerContentReplies';
 import { OwnerContentTypes } from './OwnerContentTypes';
 import { OwnerMemberDetail } from './OwnerMemberDetail';
 import { OwnerMemberList } from './OwnerMemberList';
+import { OwnerSnapshotFreshness } from './OwnerSnapshotFreshness';
 import { SPAN_ALL } from './ownerGrid';
 import { PanelSection } from './PanelSection';
-import { SnapshotFreshness } from './SnapshotFreshness';
 
 const KEY = 'tenantOwner.content';
 
@@ -257,10 +256,14 @@ export async function OwnerContent({ content: view, flags, timeZone }: OwnerCont
   if (result.status === 'error') return <OwnerAreaState kind="error" retryHref={retryHref(view)} />;
   if (result.answer.state === 'preparing') return <OwnerAreaState kind="preparing" scope="area" />;
   const answer = result.answer;
-  const freshness = freshnessText(answer.snapshot, timeZone, Date.now());
   return (
     <>
-      <SnapshotFreshness text={t(`report.freshness.${freshness.key}`, { ...freshness.values })} />
+      <OwnerSnapshotFreshness
+        t={t}
+        snapshot={answer.snapshot}
+        timeZone={timeZone}
+        nowMs={Date.now()}
+      />
       <ContentScreen t={t} view={view} answer={answer} flags={flags} timeZone={timeZone} />
     </>
   );

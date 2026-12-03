@@ -27,7 +27,6 @@ import {
 import { redirect } from 'next/navigation';
 import { getTranslations } from 'next-intl/server';
 import { getOwnerSupport } from '@/lib/dashboard';
-import { freshnessText } from '@/lib/dashboard-view';
 import { OWNER_PANEL_ANCHOR, ownerAreaHref } from '@/lib/owner-panel';
 import { CardLink } from './CardLink';
 import { ComingSoonBlock } from './ComingSoon';
@@ -40,9 +39,9 @@ import {
   kpiDelta,
 } from './format';
 import { OwnerAreaState } from './OwnerAreaState';
+import { OwnerSnapshotFreshness } from './OwnerSnapshotFreshness';
 import { SPAN_ALL } from './ownerGrid';
 import { PanelSection } from './PanelSection';
-import { SnapshotFreshness } from './SnapshotFreshness';
 
 /**
  * D-461 / UI-D-476, A-UI-6 (12.4): the queue opens the support inbox on its awaiting toggle, which the
@@ -334,10 +333,14 @@ export async function OwnerSupport({ timeZone }: { timeZone: string }) {
   }
   if (result.answer.state === 'preparing') return <OwnerAreaState kind="preparing" scope="area" />;
   const answer = result.answer;
-  const freshness = freshnessText(answer.snapshot, timeZone, Date.now());
   return (
     <>
-      <SnapshotFreshness text={t(`report.freshness.${freshness.key}`, { ...freshness.values })} />
+      <OwnerSnapshotFreshness
+        t={t}
+        snapshot={answer.snapshot}
+        timeZone={timeZone}
+        nowMs={Date.now()}
+      />
       <OwnerSupportView t={t} answer={answer} />
     </>
   );

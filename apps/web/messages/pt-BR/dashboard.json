@@ -28,7 +28,8 @@
     "report": {
       "freshness": {
         "today": "Números até ontem · atualizados hoje às {time}",
-        "past": "Números até {day} · atualizados em {date} às {time}"
+        "past": "Números até {day} · atualizados em {date} às {time}",
+        "late": "Atualização diária atrasada · os números vão só até {day} (última atualização em {date} às {time})"
       },
       "preparing": {
         "member": {

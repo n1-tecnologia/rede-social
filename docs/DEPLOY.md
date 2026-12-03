@@ -6578,6 +6578,75 @@ are ledger rows). Do the old-API check between the web and API steps:
 See the ledger named at the top. A row becomes `passed` only with the evidence you paste and your own date. It names
 sketch 029's approval record (written on your instruction, provisional) as a row of its own.
 
+## Owner dashboard snapshot fix (quick 261203-l82)
+
+The owner panel's nightly snapshot of `igor-alves` failed every night from 2026-11-18 with `57014` (the 120 s
+statement timeout), so every owner area stayed at day 2026-11-17. This release unblocks it and corrects the Conteúdo
+figures of the 2026-12-03 audit. **Nothing here was applied anywhere** by the change that introduced it.
+
+### What ships
+
+- **Migration `20261203183649_dashboard_cut_once_trend48h.sql`** (expand-only): re-creates five definers with
+  identical signatures and ACLs. `app.dashboard_member_actions`, `app.dashboard_member_rows`,
+  `app.dashboard_area_members` and `app.dashboard_area_overview` read the cut set (members whose paid access is cut)
+  ONCE per statement instead of once per membership row (the timeout's cause, quadratic in members);
+  `app.dashboard_area_content` stops counting cut members in Conteúdo, and its weekly trend (`weeklyPerPost`) counts
+  every post at the same age, its first 48 hours. The payload shape and its version are unchanged; the trend's meaning
+  changes from the next build on (older snapshots keep theirs).
+- **Worker:** a failed build now logs one error line `dashboard.snapshot.failed` (then pg-boss retries as before).
+- **API:** every Conteúdo item (area and detail) carries `interactions48h` (member likes + comments of its first 48
+  hours, null until the snapshot covers them).
+- **Web:** Conteúdo compares publications at 48 hours with at least 3 comparable items, shows stories as one figure
+  ("Pessoas que viram"), names a best time slot only with 3 posts or more; every owner area shows a visible warning when
+  the snapshot is late.
+
+### Order
+
+1. **Web first**, live in Vercel.
+2. **Then** give the `production` approval of `deploy-api.yml` for the same commit: migration fan-out, API, worker.
+
+Why: both sides parse the Conteúdo answer strictly. An OLD web shown the new API answer (with `interactions48h`) fails
+Conteúdo with the error card; the NEW web against the old API only shows "Em andamento" and no 48-hour averages until
+the API step. Never the API before the web.
+
+### (a) The alert to create (once, by the operator)
+
+A Cloud Logging log-based alert on the `worker` Cloud Run service:
+
+```
+resource.type="cloud_run_revision"
+AND resource.labels.service_name="worker"
+AND jsonPayload.event="dashboard.snapshot.failed"
+```
+
+Notification to the operator's e-mail channel, at most one notification per hour. The line carries `tenantId`, `day`
+and `code` (the Postgres SQLSTATE) only, never SQL text or a figure; `57014` means the 120 s statement timeout.
+
+### (b) The post-deploy check
+
+After the first hourly dispatch that follows the deploy, on igor-alves's own Supabase project, read-only:
+
+```sql
+select snapshot_day, payload_version, built_at from public.dashboard_snapshots order by snapshot_day desc limit 3;
+```
+
+Expect a row for the tenant-local yesterday built after the deploy. In the worker logs, expect a
+`dashboard.snapshot.built` line for igor-alves's tenant id with `ms` well under 120000, and no
+`dashboard.snapshot.failed`.
+
+### The late warning (D6)
+
+An owner area warns ("Atualização diária atrasada…") when the snapshot's covered day ended more than 30 hours ago. A
+normal night stays under about 25 hours (the build runs on the first hourly dispatch after tenant-local midnight), so
+the warning means a missed build, not the minutes between midnight and that night's build.
+
+### Rollback limit
+
+Forward-only. The five functions can be restored by re-applying their previous definitions (from
+`20261021012916_dashboard_exclude_cut.sql` and `20261019003131_dashboard_content_functions.sql`) in a new migration.
+The web change rolls back alone only after the API is rolled back (the windows above): never the web alone while the
+new API serves.
+
 ## Event schedule (quick 261007-n1g)
 
 The event "Cronograma" (the programme typed in step 2 of the event form) moves out of the event

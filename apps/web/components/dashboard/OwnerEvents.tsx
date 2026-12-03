@@ -24,16 +24,15 @@ import { Card, cn } from '@rede-social/ui';
 import { redirect } from 'next/navigation';
 import { getTranslations } from 'next-intl/server';
 import { getOwnerEvents, getOwnerMembers } from '@/lib/dashboard';
-import { freshnessText } from '@/lib/dashboard-view';
 import { localDate, localMoment } from '@/lib/owner-list-view';
 import { OWNER_PANEL_ANCHOR, ownerAreaHref } from '@/lib/owner-panel';
 import { EventCard } from './BandScopeCards';
 import { ComingSoonBlock, ComingSoonPill } from './ComingSoon';
 import { bandLabel, type DashboardT, formatCount, formatDayMonth, formatPercent } from './format';
 import { OwnerAreaState } from './OwnerAreaState';
+import { OwnerSnapshotFreshness } from './OwnerSnapshotFreshness';
 import { SPAN_ALL, SPAN_HALF } from './ownerGrid';
 import { DisabledAction, PanelSection } from './PanelSection';
-import { SnapshotFreshness } from './SnapshotFreshness';
 
 /**
  * The closed analyses of the past events: one cell each at two columns; at four, one stack two
@@ -328,10 +327,14 @@ export async function OwnerEvents({ timeZone }: { timeZone: string }) {
   const answer = result.answer;
   const engagement =
     members.status === 'ok' && members.answer.state === 'ready' ? members.answer.engagement : null;
-  const freshness = freshnessText(answer.snapshot, timeZone, Date.now());
   return (
     <>
-      <SnapshotFreshness text={t(`report.freshness.${freshness.key}`, { ...freshness.values })} />
+      <OwnerSnapshotFreshness
+        t={t}
+        snapshot={answer.snapshot}
+        timeZone={timeZone}
+        nowMs={Date.now()}
+      />
       <OwnerEventsView t={t} answer={answer} engagement={engagement} timeZone={timeZone} />
     </>
   );

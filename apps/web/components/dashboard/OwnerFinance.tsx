@@ -4,7 +4,6 @@ import { redirect } from 'next/navigation';
 import { getTranslations } from 'next-intl/server';
 import { Suspense } from 'react';
 import { getOwnerContent, getOwnerFinance } from '@/lib/dashboard';
-import { freshnessText } from '@/lib/dashboard-view';
 import { contentItemsById } from '@/lib/owner-content-rows';
 import {
   type FinanceTab,
@@ -25,8 +24,8 @@ import { OwnerFinanceProductDetail } from './OwnerFinanceProductDetail';
 import { OwnerFinanceProducts } from './OwnerFinanceProducts';
 import { OwnerMemberDetail } from './OwnerMemberDetail';
 import { OwnerMemberList } from './OwnerMemberList';
+import { OwnerSnapshotFreshness } from './OwnerSnapshotFreshness';
 import { SPAN_ALL } from './ownerGrid';
-import { SnapshotFreshness } from './SnapshotFreshness';
 
 const KEY = 'tenantOwner.finance';
 
@@ -200,10 +199,14 @@ export async function OwnerFinance({ finance: view, flags, timeZone }: OwnerFina
   if (result.answer.state === 'preparing') return <OwnerAreaState kind="preparing" scope="area" />;
   const answer = result.answer;
   const postTitles = await readPostTitles(answer, flags);
-  const freshness = freshnessText(answer.snapshot, timeZone, Date.now());
   return (
     <>
-      <SnapshotFreshness text={t(`report.freshness.${freshness.key}`, { ...freshness.values })} />
+      <OwnerSnapshotFreshness
+        t={t}
+        snapshot={answer.snapshot}
+        timeZone={timeZone}
+        nowMs={Date.now()}
+      />
       <FinanceScreen
         t={t}
         view={view}
